@@ -155,6 +155,10 @@ def make_stitcher(calibration, reference_frames, frame_width, args):
     """캘리브레이션과 기준 프레임으로 배치를 만들고 빠른 합성기를 준비한다."""
     print(f"[준비] 배치 계산 ({args.warp}) ...", flush=True)
     start = time.time()
+    if getattr(args, "adapt", False):
+        # 다른 세트(무늬 많은 평면)로 해 둔 캘리브레이션을 지금 장면에 맞춘다: 호모그래피·밝기는 그대로 두고
+        # 이 장면의 시차 범위·기준선·APAP 워핑만 기준 프레임으로 다시 구한다 (stitch.adapt_to_scene)
+        calibration = S.adapt_to_scene(calibration, reference_frames, verbose=False)
     layout = S.build_layout(calibration, args.warp, frames=reference_frames, verbose=False)
     input_scale = frame_width / calibration["image_size"][0]     # 실시간 프레임이 캘리브레이션 해상도의 몇 배인가
     stitcher = FastStitcher(layout, reference_frames, args.blend, args.width, input_scale, "cpu")
@@ -182,6 +186,9 @@ def main():
     parser.add_argument("-c", "--calibration", help="정지 세트로 만든 calibration.json (주지 않으면 --calibrate-now 필요)")
     parser.add_argument("--reference", help="그 캘리브레이션을 만든 정지 세트 폴더 (cam_행_열.png 9장)")
     parser.add_argument("--calibrate-now", action="store_true", help="시작할 때 지금 장면으로 캘리브레이션")
+    parser.add_argument("--adapt", action="store_true",
+                        help="-c 의 캘리브레이션이 다른 장면(평면 세트)으로 만든 것일 때: --reference 장면에 맞춰 시차 범위 등만 다시 구한다"
+                             " (sweep/apap 에서 필요. 호모그래피는 그대로)")
     parser.add_argument("--warp", default="homography", choices=["homography", "apap", "sweep"])
     parser.add_argument("--blend", default="seam", choices=["seam", "feather"])
     parser.add_argument("--width", type=int, default=1280, help="출력(화면) 가로 픽셀 수")
