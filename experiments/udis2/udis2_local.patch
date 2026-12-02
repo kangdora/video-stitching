@@ -1,0 +1,58 @@
+diff --git a/Composition/Codes/test_other.py b/Composition/Codes/test_other.py
+index 7a67419..eb3fe76 100644
+--- a/Composition/Codes/test_other.py
++++ b/Composition/Codes/test_other.py
+@@ -62,7 +62,7 @@ def test_other(args):
+     ckpt_list.sort()
+     if len(ckpt_list) != 0:
+         model_path = ckpt_list[-1]
+-        checkpoint = torch.load(model_path)
++        checkpoint = torch.load(model_path, weights_only=True)  # [video-stitching patch] safe load
+         net.load_state_dict(checkpoint['model'])
+         print('load model from {}!'.format(model_path))
+     else:
+diff --git a/Warp/Codes/network.py b/Warp/Codes/network.py
+index 9d7afae..725f8d5 100644
+--- a/Warp/Codes/network.py
++++ b/Warp/Codes/network.py
+@@ -10,7 +10,7 @@ import numpy as np
+ import torchvision.models as models
+ 
+ import torchvision.transforms as T
+-resize_512 = T.Resize((512,512))
++resize_512 = T.Resize((512,512), antialias=False)  # [video-stitching patch] keep torchvision<=0.16 tensor behaviour
+ 
+ import grid_res
+ grid_h = grid_res.GRID_H
+@@ -444,8 +444,7 @@ class Network(nn.Module):
+                 m.weight.data.fill_(1)
+                 m.bias.data.zero_()
+ 
+-        ssl._create_default_https_context = ssl._create_unverified_context
+-        resnet50_model = models.resnet.resnet50(pretrained=True)
++        resnet50_model = models.resnet.resnet50(weights=None)  # [video-stitching patch] ImageNet weights not needed: overwritten by the UDIS++ checkpoint
+ 
+         if torch.cuda.is_available():
+             resnet50_model = resnet50_model.cuda()
+diff --git a/Warp/Codes/test_other.py b/Warp/Codes/test_other.py
+index 2ab88b5..a25b890 100644
+--- a/Warp/Codes/test_other.py
++++ b/Warp/Codes/test_other.py
+@@ -15,7 +15,7 @@ from loss import cal_lp_loss2
+ import torchvision.transforms as T
+ 
+ #import PIL
+-resize_512 = T.Resize((512,512))
++resize_512 = T.Resize((512,512), antialias=False)  # [video-stitching patch] keep torchvision<=0.16 tensor behaviour
+ 
+ 
+ def loadSingleData(data_path, img1_name, img2_name):
+@@ -72,7 +72,7 @@ def train(args):
+     ckpt_list.sort()
+     if len(ckpt_list) != 0:
+         model_path = ckpt_list[-1]
+-        checkpoint = torch.load(model_path)
++        checkpoint = torch.load(model_path, weights_only=True)  # [video-stitching patch] safe load
+ 
+         net.load_state_dict(checkpoint['model'])
+         optimizer.load_state_dict(checkpoint['optimizer'])

@@ -1,0 +1,8 @@
+# 큰 그림은 git 에 넣지 않는다 (입력 9장만 있으면 make_figures.py 로 다시 만들 수 있고, 원본 입력은 구글 드라이브에 있다)
+*.jpg
+fig1_*.png
+fig2_feature_matching.png
+fig3_algorithm_comparison.png
+# 단, 최신 코드(e43b5fb)로 돌린 세트의 4칸 비교 그림은 분석 쪽에서 바로 볼 수 있게 넣는다
+!*_e43b5fb/figures/fig3_algorithm_comparison.png
+calibration.json

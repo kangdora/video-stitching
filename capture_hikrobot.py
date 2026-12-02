@@ -138,6 +138,82 @@ def list_devices(mv) -> list[dict]:
     return sorted(devices, key=lambda d: d["serial"])   # 실행할 때마다 순서가 같도록 시리얼번호 순으로
 
 
+# ───────────────────────────────────────────────────────────────────────────
+#  촬영하는 동안 바꾸는 설정을 기억해 두었다가, 카메라를 닫을 때 원래 값으로 되돌리기
+# ───────────────────────────────────────────────────────────────────────────
+# 이 리그의 카메라에는 누군가 맞춰 둔 설정(하드웨어 트리거 Line2, 노출 300ms 등, UserSet1에 저장)이 들어 있다.
+# 이 스크립트는 촬영을 위해 트리거·노출·게인을 바꾸는데, 바꾼 값은 카메라 전원을 끌 때까지 남는다.
+# 그래서 열 때 원래 값을 읽어 두고, 닫을 때 다시 써 넣는다.
+# (UserSetSave 처럼 카메라에 "저장"하는 동작은 하지 않는다. 저장된 설정 자체는 건드리지 않는다.)
+#
+# 되돌리는 순서가 중요하다:
+#   - 노출 시간·게인 같은 "값"을 먼저 쓰고, 자동 노출 같은 "모드"를 나중에 쓴다.
+#     (원래 자동 노출이 켜져 있었다면, 자동을 먼저 켜 버리면 노출 시간 값을 쓸 수 없게 잠기기 때문)
+#   - TriggerSource(어디서 신호를 받나)를 먼저, TriggerActivation(신호의 어느 순간에 찍나)을 나중에 쓴다.
+#     (TriggerActivation 은 신호선(Line)을 고른 상태에서만 바꿀 수 있다)
+#   - 화이트밸런스 색 비율(빨강·초록·파랑)도 "값"이므로 자동 화이트밸런스 모드보다 먼저 쓴다.
+RESTORE_ORDER = [
+    ("float", "ExposureTime"), ("float", "Gain"),
+    ("balance", "BalanceRatio"),
+    ("enum", "TriggerSource"), ("enum", "TriggerActivation"), ("enum", "TriggerMode"),
+    ("enum", "ExposureAuto"), ("enum", "GainAuto"), ("enum", "BalanceWhiteAuto"),
+]
+
+# 화이트밸런스 색 비율은 이름이 하나(BalanceRatio)인데 값은 세 개다.
+# BalanceRatioSelector 로 "지금 어느 색을 읽고 쓸지"를 먼저 고른 뒤에 BalanceRatio 를 읽거나 쓴다.
+BALANCE_CHANNELS = {0: "Red", 1: "Green", 2: "Blue"}
+
+
+def read_settings(mv, cam) -> list[tuple]:
+    """RESTORE_ORDER 에 적힌 설정들의 지금 값을 읽어 [(종류, 이름, 값), ...] 으로 돌려준다.
+    카메라 모델에 따라 없는 설정은 읽기에 실패하는데, 그런 것은 되돌릴 것도 없으므로 그냥 건너뛴다."""
+    saved = []
+    for kind, key in RESTORE_ORDER:
+        if kind == "enum":
+            value = mv.MVCC_ENUMVALUE()
+            ok = cam.MV_CC_GetEnumValue(key, value) == 0
+            current = value.nCurValue
+        elif kind == "float":
+            value = mv.MVCC_FLOATVALUE()
+            ok = cam.MV_CC_GetFloatValue(key, value) == 0
+            current = value.fCurValue
+        else:   # "balance": 색마다 선택해 가며 세 값을 읽고, 선택은 원래 색으로 돌려놓는다
+            selector = mv.MVCC_ENUMVALUE()
+            ok = cam.MV_CC_GetEnumValue("BalanceRatioSelector", selector) == 0
+            ratios = {}
+            if ok:
+                for channel in BALANCE_CHANNELS:
+                    ratio = mv.MVCC_INTVALUE()
+                    if (cam.MV_CC_SetEnumValue("BalanceRatioSelector", channel) == 0
+                            and cam.MV_CC_GetIntValue(key, ratio) == 0):
+                        ratios[channel] = ratio.nCurValue
+                cam.MV_CC_SetEnumValue("BalanceRatioSelector", selector.nCurValue)
+            current = {"selector": selector.nCurValue, "ratios": ratios}
+            ok = ok and bool(ratios)
+        if ok:
+            saved.append((kind, key, current))
+    return saved
+
+
+def restore_settings(cam, saved: list[tuple]) -> list[str]:
+    """read_settings 로 읽어 둔 값을 다시 써 넣는다. 써 넣지 못한 설정 이름 목록을 돌려준다."""
+    failed = []
+    for kind, key, value in saved:
+        if kind == "enum":
+            code = cam.MV_CC_SetEnumValue(key, value)
+        elif kind == "float":
+            code = cam.MV_CC_SetFloatValue(key, float(value))
+        else:   # "balance"
+            code = 0
+            for channel, ratio in value["ratios"].items():
+                code |= cam.MV_CC_SetEnumValue("BalanceRatioSelector", channel)
+                code |= cam.MV_CC_SetIntValue(key, ratio)
+            code |= cam.MV_CC_SetEnumValue("BalanceRatioSelector", value["selector"])
+        if code != 0:
+            failed.append(key)
+    return failed
+
+
 def open_camera(mv, device: dict, args):
     """카메라 한 대를 열고 촬영 방식·노출을 설정한 뒤 촬영 대기 상태로 만든다."""
     cam = mv.MvCamera()
@@ -145,12 +221,25 @@ def open_camera(mv, device: dict, args):
     check(cam.MV_CC_OpenDevice(mv.MV_ACCESS_Exclusive, 0),
           f"{device['serial']} 열기 (MVS 프로그램이 이 카메라를 쓰고 있으면 먼저 닫아야 합니다)")
 
+    # 무엇이든 바꾸기 전에 원래 값을 기억해 둔다 → close_camera 가 이것으로 되돌린다
+    cam.serial = device["serial"]
+    cam.saved_settings = read_settings(mv, cam)
+
+    # 화이트밸런스: 이 리그의 카메라는 BalanceWhiteAuto=Once 로 저장돼 있다.
+    # 이 상태에서는 촬영을 시작할 때마다 카메라가 "자기 화면"을 보고 색 비율을 새로 정한다(실제로 확인함:
+    # 촬영 한 번에 빨강 비율이 1686 → 1690~1730 으로 카메라마다 다르게 바뀌었다).
+    # 9대가 보는 장면이 서로 달라서 색이 카메라마다 제각각이 되고, 촬영할 때마다도 달라진다 → 이음새에서 색이 튄다.
+    # 그래서 촬영하는 동안은 자동을 끄고, 지금 들어 있는 색 비율(9대 모두 같은 값)을 그대로 쓴다.
+    cam.MV_CC_SetEnumValue("BalanceWhiteAuto", 0)   # 0 = 자동 끄기 (없는 모델이면 실패해도 무시)
+
     # 촬영 방식: 트리거 모드를 켜면 "신호가 올 때만" 한 장씩 찍는다
     check(cam.MV_CC_SetEnumValue("TriggerMode", mv.MV_TRIGGER_MODE_ON), "트리거 모드 켜기")
     if args.trigger == "software":
         check(cam.MV_CC_SetEnumValue("TriggerSource", mv.MV_TRIGGER_SOURCE_SOFTWARE), "소프트웨어 트리거 선택")
     else:
-        check(cam.MV_CC_SetEnumValueByString("TriggerSource", "Line0"), "하드웨어 트리거(Line0) 선택")
+        # 신호선 번호는 배선에 따라 다르다. 이 리그의 카메라에 저장돼 있던 값은 Line2 였다 (--trigger-line 참고)
+        check(cam.MV_CC_SetEnumValueByString("TriggerSource", args.trigger_line),
+              f"하드웨어 트리거({args.trigger_line}) 선택")
         cam.MV_CC_SetEnumValueByString("TriggerActivation", "RisingEdge")   # 신호가 올라가는 순간에 찍기
 
     # 노출·게인: 9대를 같은 수동 값으로 맞춰야 카메라 사이의 밝기 차이가 최소가 된다.
@@ -169,8 +258,13 @@ def open_camera(mv, device: dict, args):
 
 
 def close_camera(cam):
-    """카메라를 닫는다. 닫지 않고 프로그램이 끝나면 다음 실행 때 "이미 사용 중"으로 열리지 않을 수 있다."""
-    cam.MV_CC_StopGrabbing()
+    """카메라를 닫는다. 닫지 않고 프로그램이 끝나면 다음 실행 때 "이미 사용 중"으로 열리지 않을 수 있다.
+    닫기 전에 open_camera 에서 기억해 둔 원래 설정(트리거·노출·게인)으로 되돌린다."""
+    cam.MV_CC_StopGrabbing()   # 촬영 대기 중에는 트리거 설정을 바꿀 수 없어서 먼저 멈춘다
+    failed = restore_settings(cam, getattr(cam, "saved_settings", []))
+    if failed:
+        print(f"   [주의] {getattr(cam, 'serial', '?')}: 원래 값으로 되돌리지 못한 설정 {failed}"
+              " (카메라 전원을 껐다 켜면 저장된 설정으로 돌아갑니다)")
     cam.MV_CC_CloseDevice()
     cam.MV_CC_DestroyHandle()
 
@@ -348,6 +442,9 @@ def main():
     parser.add_argument("--exposure-us", type=float, help="노출 시간(마이크로초). 9대에 똑같이 적용")
     parser.add_argument("--gain-db", type=float, help="게인(dB). 9대에 똑같이 적용")
     parser.add_argument("--trigger", default="software", choices=["software", "hardware"], help="촬영 신호 방식")
+    parser.add_argument("--trigger-line", default="Line2", choices=["Line0", "Line1", "Line2", "Line3"],
+                        help="하드웨어 트리거 신호를 받을 단자 번호. 기본값 Line2는 이 리그의 카메라에 저장돼 있던 값이다"
+                             " (실제 배선은 신호를 넣어 보지 않아 미확인)")
     parser.add_argument("--timeout-ms", type=int, default=3000, help="영상 한 장을 기다리는 최대 시간")
     parser.add_argument("--sdk-path", help="MvCameraControl_class.py 가 있는 MvImport 폴더 (자동으로 못 찾을 때)")
     args = parser.parse_args()

@@ -1,0 +1,4 @@
+﻿alignment,overlap_disagreement_mean,overlap_disagreement_p99,area_over_20_percent
+homography,1.33,11.9,0.28
+apap,1.55,16.1,0.68
+sweep,1.29,11.2,0.19
