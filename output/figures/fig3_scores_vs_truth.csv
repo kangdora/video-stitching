@@ -2,14 +2,14 @@
 (a) Homography,all,2.53,28.76,0.9658,1.13
 (a) Homography,overlap,2.62,27.82,0.9683,1.44
 (a) Homography,cards,10.04,19.13,0.8954,11.08
-(c) Homography + seam cutting,all,3.10,27.01,0.9682,0.77
-(c) Homography + seam cutting,overlap,3.18,26.69,0.9708,0.85
-(c) Homography + seam cutting,cards,9.69,18.10,0.9142,6.49
+Homography + seam cutting,all,3.09,27.08,0.9683,0.76
+Homography + seam cutting,overlap,3.18,26.69,0.9709,0.85
+Homography + seam cutting,cards,9.69,18.10,0.9142,6.49
 (b) APAP,all,3.29,26.94,0.9456,2.20
 (b) APAP,overlap,2.68,28.90,0.9635,1.42
 (b) APAP,cards,7.12,21.48,0.9172,7.29
-(d) Ours: rig-aware plane sweep,all,2.39,33.13,0.9722,0.17
-(d) Ours: rig-aware plane sweep,overlap,2.29,35.82,0.9760,0.09
+(d) Ours: rig-aware plane sweep,all,2.39,33.16,0.9722,0.17
+(d) Ours: rig-aware plane sweep,overlap,2.28,35.84,0.9760,0.09
 (d) Ours: rig-aware plane sweep,cards,2.81,29.76,0.9645,0.70
 Ours without seam (sweep + feather),all,1.87,33.51,0.9696,0.22
 Ours without seam (sweep + feather),overlap,1.64,36.64,0.9778,0.16
