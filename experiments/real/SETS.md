@@ -39,7 +39,7 @@
 - `stitch.py calibrate`: 11/12쌍(3-6 실패), RMS 1.64 → 0.73px, 시차 범위 -13 ~ 10px, 비네팅 모서리 86%
 - make_figures(42aab4f+): metrics homography 1.07/9.3/0.09, apap 1.09/9.7/0.10, sweep 1.05/8.9/0.06. 그림은 `setC1/share/*.jpg`
 - 실시간 화면(결과물 1) 녹화 `../live/20261203_005010/` 의 캘리브레이션
-- 드라이브: 아직 안 올림(이 세션의 드라이브 커넥터는 로컬 파일 업로드가 막혀 있음)
+- 드라이브: `setC1_plane_blackbg`, `setC1_plane_blackbg_35ms` (사용자가 직접 업로드, 2026-12-03, 9장 크기 로컬과 일치 확인)
 
 ## 세트 C2·C3 — 검은 배경 평면, 카메라 색 프로필 적용
 - 목적: 카메라 9대의 밝기·색을 카메라 쪽 설정(BalanceRatio)으로 맞추기. 장면은 C1 과 같음
@@ -48,7 +48,7 @@
   - 카메라 간 밝기 0.994~1.001, 색조 차이 0.5~0.6%, 가운데 흰 판 BGR (145,145,145) (`setC1/color_gains_after_profile2.json`)
   - `stitch.py calibrate`: `setC3/calibrate.log`, 비네팅 모서리 87%
   - 실시간 녹화 `../live/20261203_010731/` 의 캘리브레이션·기준 프레임
-- 드라이브: 아직 안 올림
+- 드라이브: `setC3_plane_blackbg_profile2` (사용자가 직접 업로드, 2026-12-03, 9장 크기 로컬과 일치 확인). C2 는 잘못된 프로필이라 올리지 않음
 
 ## 세트 B1 을 A4 의 캘리브레이션으로 (`setB1_fromA4`, 결과물 3의 실제 영상판)
 - `make_figures.py data/setB1_objects --calibration-from experiments/real/setA4_6d22c13/calibration.json`: 호모그래피·밝기 보정은 A4 것을 그대로 쓰고, 시차만 B1 장면에서 다시 잼
