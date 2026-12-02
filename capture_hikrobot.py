@@ -152,7 +152,12 @@ def list_devices(mv) -> list[dict]:
 #   - TriggerSource(어디서 신호를 받나)를 먼저, TriggerActivation(신호의 어느 순간에 찍나)을 나중에 쓴다.
 #     (TriggerActivation 은 신호선(Line)을 고른 상태에서만 바꿀 수 있다)
 #   - 화이트밸런스 색 비율(빨강·초록·파랑)도 "값"이므로 자동 화이트밸런스 모드보다 먼저 쓴다.
+#   - 비닝(픽셀 여러 개를 하나로 묶어 작은 영상으로 내보내기)을 가장 먼저 되돌린다. 비닝에 따라 영상 크기(Width/Height)의
+#     최대값이 바뀌므로, 비닝을 1로 되돌린 다음에야 원래 크기(3072x2048)를 써 넣을 수 있다.
+#     시작점(Offset)을 크기보다 먼저 쓴다 (시작점이 0이 아니면 최대 크기를 쓸 수 없다).
 RESTORE_ORDER = [
+    ("enum", "BinningHorizontal"), ("enum", "BinningVertical"),
+    ("int", "OffsetX"), ("int", "OffsetY"), ("int", "Width"), ("int", "Height"),
     ("float", "ExposureTime"), ("float", "Gain"),
     ("balance", "BalanceRatio"),
     ("enum", "TriggerSource"), ("enum", "TriggerActivation"), ("enum", "TriggerMode"),
@@ -177,6 +182,10 @@ def read_settings(mv, cam) -> list[tuple]:
             value = mv.MVCC_FLOATVALUE()
             ok = cam.MV_CC_GetFloatValue(key, value) == 0
             current = value.fCurValue
+        elif kind == "int":
+            value = mv.MVCC_INTVALUE()
+            ok = cam.MV_CC_GetIntValue(key, value) == 0
+            current = value.nCurValue
         else:   # "balance": 색마다 선택해 가며 세 값을 읽고, 선택은 원래 색으로 돌려놓는다
             selector = mv.MVCC_ENUMVALUE()
             ok = cam.MV_CC_GetEnumValue("BalanceRatioSelector", selector) == 0
@@ -203,6 +212,8 @@ def restore_settings(cam, saved: list[tuple]) -> list[str]:
             code = cam.MV_CC_SetEnumValue(key, value)
         elif kind == "float":
             code = cam.MV_CC_SetFloatValue(key, float(value))
+        elif kind == "int":
+            code = cam.MV_CC_SetIntValue(key, int(value))
         else:   # "balance"
             code = 0
             for channel, ratio in value["ratios"].items():
