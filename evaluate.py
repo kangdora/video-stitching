@@ -36,8 +36,17 @@ CARD_MARGIN = 0.05     # 카드 주변을 얼마나 넓게 볼지: 카메라 영
 
 
 def find_truth(image_folder: str) -> dict | None:
-    """영상 폴더(예: data/images)의 상위 폴더에서 정답 파일들을 찾는다. 없으면 None (= 실제 촬영본)."""
-    for folder in [Path(image_folder), Path(image_folder).parent]:
+    """영상 폴더에 딸린 정답 파일들을 찾는다. 없으면 None (= 실제 촬영본).
+
+    make_test_data.py 는 <출력 폴더>/images, <출력 폴더>/video 에 영상을, <출력 폴더> 에 정답을 둔다.
+    그래서 폴더 이름이 images 나 video 일 때만 한 단계 위를 찾아본다. 아무 폴더나 위로 올라가 찾으면,
+    data/ 아래에 둔 실제 촬영 세트(data/setA4 등)가 data/ 의 가짜 데이터 정답을 자기 것으로 잘못 집는다.
+    (실제 세트에서 의미 없는 점수표가 만들어져서 발견된 문제다.)
+    """
+    folders = [Path(image_folder)]
+    if Path(image_folder).name in ("images", "video"):
+        folders.append(Path(image_folder).parent)
+    for folder in folders:
         truth_path, scene_path = folder / "ground_truth.json", folder / "scene_center.png"
         if truth_path.exists() and scene_path.exists():
             truth = json.loads(truth_path.read_text(encoding="utf-8"))
