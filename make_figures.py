@@ -351,6 +351,12 @@ def figure3(frames: list[np.ndarray], calibration: dict, zoom, out_dir: Path, tr
     """
     assert ALGORITHMS[0][0] == "homography"   # 확대 위치를 기본 방식의 어긋남으로 정하므로 맨 먼저 계산돼야 한다
     wanted = ALGORITHMS + EXTRA_SCORED
+    if deep is not None:
+        # --deep 을 주면 그림의 (c) 칸은 그 그림이 차지한다. 원래 (c) 였던 방식은 그림에서는 빠지지만 점수표에는 남으므로,
+        # 점수표에서 "(c)"라는 글자를 떼어 그림의 (c)(딥러닝)와 헷갈리지 않게 한다.
+        # (딥러닝 결과는 카메라 두 대짜리이고 좌표계도 달라서 정답 대비 점수는 매기지 않는다.)
+        wanted = [(warp, blend, name.split(") ", 1)[1]) if n == 2 else (warp, blend, name)
+                  for n, (warp, blend, name) in enumerate(ALGORITHMS)] + EXTRA_SCORED
     panoramas, metrics, scores = {}, [], []
     truth_image = regions = parallax_picture = None
 

@@ -41,6 +41,7 @@ fast_stitch.py — 화면에 끊김 없이 보여 주기 위한 빠른 합성
     python fast_stitch.py data/video --compare --show       # 왼쪽에 원본 9개(3x3), 오른쪽에 스티칭 결과를 나란히
                                                             #   → 결과물 1 "원본 영상 vs 스티칭된 영상"의 화면
     python fast_stitch.py data/video --width 1280 --warp homography --blend feather
+    python fast_stitch.py data/video --soften 16            # 이음새 경계를 더 넓게 섞는다 (밝기 단차가 보일 때)
 
  다른 코드에서 쓸 때 (예: 카메라에서 받은 프레임을 바로 화면에 띄우는 프로그램):
     stitcher = FastStitcher(layout, 기준_프레임_9장, width=1920, device="cuda")
@@ -57,7 +58,7 @@ import numpy as np
 
 import stitch as S
 
-SEAM_SOFTEN = 4.0   # 이음새 경계를 부드럽게 하는 폭 (출력 픽셀 단위의 가우시안 σ)
+SEAM_SOFTEN = 4.0   # 이음새 경계를 부드럽게 하는 폭의 기본값 (출력 픽셀 단위의 가우시안 σ). --soften 으로 바꿀 수 있다
 TONE_LIMIT = (0.7, 1.4)   # 밝기 맞추기에서 허용하는 배율의 범위 (이보다 크게 다르면 밝기 문제가 아니라 내용이 다른 것이다)
 FIXED_ONE = 1024    # CPU 경로에서 계수 1.0 을 나타내는 정수 (고정소수점의 단위)
 
@@ -66,7 +67,8 @@ class FastStitcher:
     """배치(layout)를 화면 크기로 줄여 두고, 프레임마다 "가져오기 + 더하기"만 하는 합성기."""
 
     def __init__(self, layout: dict, reference_frames: list[np.ndarray], blend: str = "seam",
-                 width: int = 1920, input_scale: float = 1.0, device: str = "cpu", equalize: bool = True):
+                 width: int = 1920, input_scale: float = 1.0, device: str = "cpu", equalize: bool = True,
+                 soften: float = SEAM_SOFTEN):
         """
         layout           : stitch.build_layout() 의 결과 (정렬 방식은 무엇이든 된다)
         reference_frames : 기준 프레임 9장. 이음새(카메라별 담당 구역)를 찾는 데 한 번 쓴다
@@ -76,6 +78,12 @@ class FastStitcher:
                            카메라에서 절반 크기로 받아 오면 0.5 를 준다 (그만큼 전송·변환이 빨라진다)
         device           : "cpu" 또는 "cuda" (GPU. PyTorch 가 설치되어 있어야 한다)
         equalize         : 기준 프레임으로 카메라들의 밝기·색을 서로 맞춘다 (_equalize 설명 참고)
+        soften           : blend="seam" 일 때 이음새 경계를 섞는 폭 (출력 픽셀 단위의 가우시안 σ. 섞이는 띠의 전체 폭은 약 4σ).
+                           좁으면(기본 4) 어긋난 물체가 두 겹으로 보이는 범위가 좁지만, 카메라끼리 밝기가 몇 %만 달라도
+                           경계가 계단처럼 보인다. 넓히면(16~32) 밝기 단차가 완만한 기울기로 바뀌어 눈에 덜 띄고,
+                           대신 그 띠 안에서는 두 카메라가 섞이므로 어긋난 물체가 두 겹으로 보일 수 있다.
+                           (실제 카메라의 실시간 화면에서, 기준 프레임에 없던 팔 위에 카메라 경계를 따라
+                            네모난 밝기 단차가 보여서 넣은 조절값이다. seam 과 feather 의 중간을 고를 수 있다.)
         """
         canvas_w, canvas_h = layout["canvas_size"]
         scale = min(1.0, width / canvas_w)                       # 캔버스 → 출력의 축소 비율
@@ -127,7 +135,7 @@ class FastStitcher:
             weight = shrink(share) * valid
             if blend == "seam":
                 # 담당 구역의 경계가 칼같이 끊기면 밝기가 조금만 달라도 선이 보인다 → 몇 픽셀 폭으로 흐리게
-                weight = cv2.GaussianBlur(weight, (0, 0), SEAM_SOFTEN) * valid
+                weight = cv2.GaussianBlur(weight, (0, 0), max(float(soften), 0.1)) * valid
                 # 줄이는 과정에서 "아무도 맡지 않은" 픽셀이 생기면 검은 점이 된다. 그런 곳에서만 효과가 나도록,
                 # 영상이 있는 모든 카메라에 아주 작은 몫을 깔아 둔다 (담당 카메라가 있는 곳에서는 무시될 만큼 작다).
                 weight = weight + 1e-4 * shrink(cam["weight"]) * valid
@@ -321,6 +329,9 @@ def main():
                              "미리 줄여 두면 더 빠르고 계단 현상도 줄어든다. 카메라에서 절반 크기로 받는 상황을 흉내 낸 것이기도 하다")
     parser.add_argument("--show", action="store_true", help="합성하면서 창에 띄운다 (q 로 종료)")
     parser.add_argument("--no-equalize", action="store_true", help="기준 프레임으로 카메라들의 밝기를 서로 맞추는 보정을 끈다")
+    parser.add_argument("--soften", type=float, default=SEAM_SOFTEN,
+                        help="--blend seam 에서 이음새 경계를 섞는 폭 (출력 픽셀 단위의 가우시안 σ, 기본 4). "
+                             "키우면 카메라 경계의 밝기 단차가 덜 보이고, 대신 어긋난 물체가 두 겹으로 보이는 띠가 넓어진다")
     parser.add_argument("--compare", action="store_true",
                         help="원본 9개(3x3)와 스티칭 결과를 좌우로 나란히 보여 준다/저장한다 (결과물 1의 화면)")
     args = parser.parse_args()
@@ -334,7 +345,7 @@ def main():
     start = time.time()
     layout = S.build_layout(calibration, args.warp, frames=first_frames, verbose=True)
     stitcher = FastStitcher(layout, first_frames, args.blend, args.width, args.input_scale, args.device,
-                            equalize=not args.no_equalize)
+                            equalize=not args.no_equalize, soften=args.soften)
 
     def prepare(frame):   # 입력 줄이기. INTER_AREA = 여러 픽셀의 평균으로 줄이는 방식 (줄일 때 가장 깨끗하다)
         if args.input_scale == 1.0:
