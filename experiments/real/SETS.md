@@ -40,3 +40,13 @@
 - make_figures(42aab4f+): metrics homography 1.07/9.3/0.09, apap 1.09/9.7/0.10, sweep 1.05/8.9/0.06. 그림은 `setC1/share/*.jpg`
 - 실시간 화면(결과물 1) 녹화 `../live/20261203_005010/` 의 캘리브레이션
 - 드라이브: 아직 안 올림(이 세션의 드라이브 커넥터는 로컬 파일 업로드가 막혀 있음)
+
+## 세트 C2·C3 — 검은 배경 평면, 카메라 색 프로필 적용
+- 목적: 카메라 9대의 밝기·색을 카메라 쪽 설정(BalanceRatio)으로 맞추기. 장면은 C1 과 같음
+- `data/setC2_plane_blackbg_profile`: 1차 프로필. **잘못 만든 프로필**(초록 기준값을 1686으로 읽은 버그 때) — 참고용
+- `data/setC3_plane_blackbg_profile2`: 2차 프로필(`experiments/camera_profile.json`), 72ms, F4, 게인 0
+  - 카메라 간 밝기 0.994~1.001, 색조 차이 0.5~0.6%, 가운데 흰 판 BGR (145,145,145) (`setC1/color_gains_after_profile2.json`)
+  - `stitch.py calibrate`: `setC3/calibrate.log`, 비네팅 모서리 87%
+  - 실시간 녹화 `../live/20261203_010731/` 의 캘리브레이션·기준 프레임
+- 드라이브: 아직 안 올림
+
