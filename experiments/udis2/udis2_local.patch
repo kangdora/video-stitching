@@ -35,7 +35,7 @@ index 9d7afae..725f8d5 100644
          if torch.cuda.is_available():
              resnet50_model = resnet50_model.cuda()
 diff --git a/Warp/Codes/test_other.py b/Warp/Codes/test_other.py
-index 2ab88b5..a25b890 100644
+index 2ab88b5..4f13ce4 100644
 --- a/Warp/Codes/test_other.py
 +++ b/Warp/Codes/test_other.py
 @@ -15,7 +15,7 @@ from loss import cal_lp_loss2
@@ -56,3 +56,30 @@ index 2ab88b5..a25b890 100644
  
          net.load_state_dict(checkpoint['model'])
          optimizer.load_state_dict(checkpoint['optimizer'])
+@@ -118,6 +118,18 @@ def train(args):
+ 
+         loss_list.append(total_loss)
+ 
++        # [video-stitching patch] 중간 결과: 손실은 매번, 정렬 결과는 save_every 회마다 남긴다 (열 때문에 중간에 멈춰도 볼 수 있게)
++        with open(args.path + 'loss.csv', 'a') as f:
++            f.write('{},{:.6f}\n'.format(current_iter, float(total_loss)))
++        if args.save_every > 0 and current_iter % args.save_every == 0 and current_iter != args.max_iter:
++            with torch.no_grad():
++                output = get_stitched_result(input1_tensor, input2_tensor, rigid_mesh, mesh)
++            cv2.imwrite(args.path + 'progress-' + str(current_iter).zfill(3) + '.jpg', output['stitched'][0].cpu().detach().numpy().transpose(1,2,0))
++            for key in ('warp1', 'warp2', 'mask1', 'mask2'):   # 가장 최근 것으로 덮어쓴다 → 멈춰도 Composition 을 돌릴 수 있다
++                cv2.imwrite(args.path + key + '.jpg', output[key][0].cpu().detach().numpy().transpose(1,2,0))
++            with open(args.path + 'warp_iteration.txt', 'w') as f:
++                f.write(str(current_iter))
++
+ 
+         if current_iter == 1:
+             with torch.no_grad():
+@@ -172,6 +184,7 @@ if __name__=="__main__":
+     parser.add_argument('--path', type=str, default='../../Carpark-DHW/')
+     parser.add_argument('--img1_name', type=str, default='input1.jpg')
+     parser.add_argument('--img2_name', type=str, default='input2.jpg')
++    parser.add_argument('--save_every', type=int, default=0)  # [video-stitching patch] 0 = 원래대로(끝날 때만 저장)
+ 
+     #nl: parse the arguments
+     args = parser.parse_args()
