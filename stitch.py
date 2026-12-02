@@ -1231,6 +1231,27 @@ def find_seams(warped: list[np.ndarray], layout: dict) -> list[np.ndarray]:
         mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))   # 확대하면서 구역 사이에 틈이 생기지 않게 살짝 넓힌다
         mask = cv2.resize(mask, (cam["w"], cam["h"]), interpolation=cv2.INTER_LINEAR)
         masks.append(((mask > 127) & (valid_mask(cam) > 0)).astype(np.uint8) * 255)
+
+    # 구멍 메우기: 이음새는 축소본에서 찾았기 때문에, 원래 크기에서 보면 "이 구역을 맡은 카메라에는 영상이 없는"
+    # 작은 점들이 생길 수 있다 (우리 방식에서 가려짐으로 판정된 작은 조각, 영상의 가장자리 등).
+    # 그대로 두면 아무도 맡지 않은 픽셀이 검은 점으로 남는다. (실제 카메라 영상의 결과에서 확인된 문제다.)
+    # → 그런 픽셀은 "그 자리에 영상이 있는 카메라 중 가중치가 가장 큰 카메라"에게 맡긴다.
+    canvas_w, canvas_h = layout["canvas_size"]
+    covered = np.zeros((canvas_h, canvas_w), bool)            # 이음새 결과로 누군가 맡은 픽셀
+    strongest = np.zeros((canvas_h, canvas_w), np.float32)    # 그 자리에 영상이 있는 카메라들의 가중치 중 최댓값
+    owner = np.full((canvas_h, canvas_w), -1, np.int8)        # 그 최댓값을 가진 카메라 번호 (없으면 -1)
+    for k, (mask, cam) in enumerate(zip(masks, cams)):
+        region = (slice(cam["y"], cam["y"] + cam["h"]), slice(cam["x"], cam["x"] + cam["w"]))
+        covered[region] |= mask > 0
+        weight = np.where(valid_mask(cam) > 0, cam["weight"], 0)
+        better = weight > strongest[region]
+        strongest[region][better] = weight[better]
+        owner[region][better] = k
+    hole = ~covered & (owner >= 0)
+    if hole.any():
+        for k, (mask, cam) in enumerate(zip(masks, cams)):
+            region = (slice(cam["y"], cam["y"] + cam["h"]), slice(cam["x"], cam["x"] + cam["w"]))
+            mask[hole[region] & (owner[region] == k)] = 255
     return masks
 
 

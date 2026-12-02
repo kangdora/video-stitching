@@ -38,6 +38,8 @@ fast_stitch.py — 화면에 끊김 없이 보여 주기 위한 빠른 합성
     python fast_stitch.py data/video                        # CPU, 화면 크기로 합성 → output/fast.mp4, 속도 출력
     python fast_stitch.py data/video --device cuda          # GPU로
     python fast_stitch.py data/video --show                 # 합성하면서 창에 띄워 보기 (q 로 종료)
+    python fast_stitch.py data/video --compare --show       # 왼쪽에 원본 9개(3x3), 오른쪽에 스티칭 결과를 나란히
+                                                            #   → 결과물 1 "원본 영상 vs 스티칭된 영상"의 화면
     python fast_stitch.py data/video --width 1280 --warp homography --blend feather
 
  다른 코드에서 쓸 때 (예: 카메라에서 받은 프레임을 바로 화면에 띄우는 프로그램):
@@ -124,6 +126,9 @@ class FastStitcher:
             if blend == "seam":
                 # 담당 구역의 경계가 칼같이 끊기면 밝기가 조금만 달라도 선이 보인다 → 몇 픽셀 폭으로 흐리게
                 weight = cv2.GaussianBlur(weight, (0, 0), SEAM_SOFTEN) * valid
+                # 줄이는 과정에서 "아무도 맡지 않은" 픽셀이 생기면 검은 점이 된다. 그런 곳에서만 효과가 나도록,
+                # 영상이 있는 모든 카메라에 아주 작은 몫을 깔아 둔다 (담당 카메라가 있는 곳에서는 무시될 만큼 작다).
+                weight = weight + 1e-4 * shrink(cam["weight"]) * valid
             total[y0:y1, x0:x1] += weight
             self.cams.append({"box": (x0, y0, x1, y1), "map_x": map_x, "map_y": map_y, "weight": weight,
                               "flat": shrink(cam["flat"], cv2.BORDER_REPLICATE), "gain": np.asarray(cam["gain"], np.float32)})
@@ -214,6 +219,39 @@ class FastStitcher:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+#  결과물 1의 화면: 원본 9개(3x3) | 스티칭 결과
+# ═══════════════════════════════════════════════════════════════════════════
+
+def side_by_side(frames: list[np.ndarray], panorama: np.ndarray, gap: int = 6) -> np.ndarray:
+    """왼쪽에 원본 9장을 3x3으로, 오른쪽에 스티칭 결과를 같은 높이로 나란히 놓는다.
+
+    과제의 결과물 1 "원본 영상 vs 스티칭된 영상"을 한 화면으로 보여 주기 위한 것이다.
+    원본은 보정하지 않은 그대로 보여 준다 (카메라마다 밝기가 다르고 서로 겹쳐 찍힌 것이 보여야 비교가 된다).
+    프레임마다 불리므로 작은 그림 9장을 만들어 붙이는 것 외에는 아무것도 하지 않는다.
+    """
+    height = panorama.shape[0]
+    rows, cols = S.GRID_ROWS, S.GRID_COLS
+    thumb_h = (height - gap * (rows - 1)) // rows                                   # 작은 그림 한 장의 세로
+    thumb_w = int(round(thumb_h * frames[0].shape[1] / frames[0].shape[0]))         # 원본의 가로세로 비율 유지
+    left_w = thumb_w * cols + gap * (cols - 1)
+    view = np.full((height, left_w + 3 * gap + panorama.shape[1], 3), 255, np.uint8)   # 흰 바탕
+    for k, frame in enumerate(frames):
+        row, col = divmod(k, cols)
+        x, y = col * (thumb_w + gap), row * (thumb_h + gap)
+        # 작은 그림 만들기: 먼저 몇 픽셀에 하나씩만 골라(예: 한 칸 건너 하나) 크기를 대충 맞춘 뒤 정확한 크기로 줄인다.
+        # 큰 원본을 한 번에 줄이는 것보다 훨씬 빠르고, 작은 그림에서는 화질 차이가 보이지 않는다.
+        step = max(1, frame.shape[0] // thumb_h)
+        view[y:y + thumb_h, x:x + thumb_w] = cv2.resize(frame[::step, ::step], (thumb_w, thumb_h), interpolation=cv2.INTER_AREA)
+        for color, thick in (((0, 0, 0), 4), ((255, 255, 255), 2)):                  # 검은 테두리 위에 흰 글자
+            cv2.putText(view, f"cam({row},{col})", (x + 8, y + 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, thick, cv2.LINE_AA)
+    view[:, left_w + 3 * gap:] = panorama
+    for text, x in (("Input (3x3)", 8), ("Stitched", left_w + 3 * gap + 8)):
+        for color, thick in (((0, 0, 0), 5), ((0, 255, 255), 2)):
+            cv2.putText(view, text, (x, height - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, thick, cv2.LINE_AA)
+    return view
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 #  명령줄: 동영상 9개를 빠르게 합성하면서 속도를 잰다
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -230,6 +268,8 @@ def main():
                         help="합성에 넣기 전에 프레임을 이 비율로 줄인다 (기본 0.5). 출력이 화면 크기라 원본 전체가 필요 없고, "
                              "미리 줄여 두면 더 빠르고 계단 현상도 줄어든다. 카메라에서 절반 크기로 받는 상황을 흉내 낸 것이기도 하다")
     parser.add_argument("--show", action="store_true", help="합성하면서 창에 띄운다 (q 로 종료)")
+    parser.add_argument("--compare", action="store_true",
+                        help="원본 9개(3x3)와 스티칭 결과를 좌우로 나란히 보여 준다/저장한다 (결과물 1의 화면)")
     args = parser.parse_args()
 
     calibration = S.load_calibration(args.calibration)
@@ -251,14 +291,18 @@ def main():
 
     captures = [cv2.VideoCapture(str(p)) for p in paths]
     fps = captures[0].get(cv2.CAP_PROP_FPS) or 15.0
+    # 첫 호출은 준비 작업(GPU 표 올리기 등)이 섞이므로 시간 측정에서 뺀다. 화면 크기를 알아내는 데에도 쓴다.
+    small = [prepare(f) for f in first_frames]
+    view = stitcher.stitch(small)
+    if args.compare:
+        view = side_by_side(small, view)
+    even = (view.shape[1] - view.shape[1] % 2, view.shape[0] - view.shape[0] % 2)   # 동영상 코덱용 짝수 크기
     writer = None
     if args.output:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        even = (stitcher.size[0] - stitcher.size[0] % 2, stitcher.size[1] - stitcher.size[1] % 2)   # 코덱용 짝수 크기
         writer = cv2.VideoWriter(args.output, cv2.VideoWriter_fourcc(*"mp4v"), fps, even)
 
-    stitcher.stitch([prepare(f) for f in first_frames])   # 첫 호출은 준비 작업(GPU 표 올리기 등)이 섞이므로 측정에서 뺀다
-    read_time = shrink_time = stitch_time = 0.0
+    read_time = shrink_time = stitch_time = view_time = 0.0
     count = 0
     while True:
         start = time.perf_counter()
@@ -275,14 +319,16 @@ def main():
         middle = time.perf_counter()
         panorama = stitcher.stitch(frames)
         end = time.perf_counter()
+        view = side_by_side(frames, panorama) if args.compare else panorama
         read_time += loaded - start
         shrink_time += middle - loaded
         stitch_time += end - middle
+        view_time += time.perf_counter() - end
         count += 1
         if writer is not None:
-            writer.write(panorama[:even[1], :even[0]])
+            writer.write(view[:even[1], :even[0]])
         if args.show:
-            cv2.imshow("fast stitch (q: quit)", panorama)
+            cv2.imshow("fast stitch (q: quit)", view)
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
 
@@ -294,7 +340,9 @@ def main():
         # 합성만의 속도와, 동영상 파일을 읽어 푸는 시간까지 합친 속도를 따로 보여 준다.
         # 실제 카메라에서는 "파일 읽기" 대신 "카메라에서 받기"가 들어가므로 합성만의 속도가 기준이 된다.
         print(f"[속도] {count} 프레임")
-        whole = read_time + shrink_time + stitch_time
+        whole = read_time + shrink_time + stitch_time + view_time
+        if args.compare:
+            print(f"   원본 3x3과 나란히 놓기: 프레임당 {view_time / count * 1000:.1f} ms (아래 '파일 읽기까지 포함'에 들어 있다)")
         print(f"   합성만            : 프레임당 {stitch_time / count * 1000:6.1f} ms  → 초당 {count / stitch_time:5.1f} 프레임")
         print(f"   입력 줄이기 포함  : 프레임당 {(shrink_time + stitch_time) / count * 1000:6.1f} ms  → 초당 {count / (shrink_time + stitch_time):5.1f} 프레임"
               f"   (9장을 {args.input_scale}배로 줄이는 데 {shrink_time / count * 1000:.0f} ms)")
