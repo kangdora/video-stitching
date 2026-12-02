@@ -11,12 +11,14 @@ stitch.py — 3x3 카메라 어레이 영상 스티칭
     ③ 호모그래피 추정  : 짝들로부터 "카메라 j 영상을 카메라 i 영상에 맞추는 변환"을 구한다 (RANSAC)
     ④ 전체 정렬        : 쌍별 변환을 이어 붙여 9대 모두를 가운데 카메라 기준으로 맞춘다 (대략)
     ④-2 동시 최적화    : 12쌍 전부가 동시에 잘 맞도록 9대의 변환을 한꺼번에 다듬는다 (정밀)
-    ④-3 국소 워핑(APAP): 호모그래피로 안 맞는 부분(시차)을 영상을 부분부분 살짝 휘어서 맞춘다
+    ④-3 시차 분석      : 튀어나온 물체가 카메라마다 "어느 방향으로" 밀려 보이는지(기준선 벡터)를 구한다
+    ④-4 국소 워핑(APAP): 호모그래피로 안 맞는 부분(시차)을 영상을 부분부분 살짝 휘어서 맞춘다
     ⑤ 밝기/색 보정     : 카메라마다 다른 밝기를 맞추는 배율(gain)을 구한다
     → 결과를 calibration.json 에 저장
 
  [2부] 스티칭 — 매 프레임마다 반복 (캘리브레이션 결과를 재사용)
     ⑥ 배치 준비        : 최종 그림(캔버스) 크기, 각 카메라가 붙을 위치, 블렌딩 가중치 계산
+    ⑥-2 시차 지도      : (우리 방식 sweep 일 때만) 장면의 픽셀마다 "얼마나 튀어나왔는지"를 구한다
     ⑦ 프레임 합성      : 워핑(변형) → gain 곱하기 → 섞기(블렌딩)
 
  왜 둘로 나누나?
@@ -59,7 +61,12 @@ stitch.py — 3x3 카메라 어레이 영상 스티칭
                   (graph cut, Kwatra 외 2003), 경계는 주파수 대역별로 섞는다 (multi-band, Burt & Adelson 1983)
      none       : 섞지 않고 덮어쓰기 (비교용)
 
-   어긋난 두 영상을 평균 내면 이중상(ghost)이 생긴다. apap는 "어긋남 자체를 줄이는" 방법이고,
+     sweep      : ★우리 방식★ 호모그래피 + 리그 구조를 이용한 시차 보정.
+                  3x3 어레이는 카메라들이 나란히 놓여 있어서 시차가 생기는 "방향"을 미리 알 수 있다.
+                  그래서 픽셀마다 "얼마나 튀어나왔는지" 숫자 하나만 찾으면 되고, 그 값으로 각 카메라 영상을
+                  픽셀 단위로 되돌려 놓는다. 자세한 설명과 구현은 parallax_sweep.py 에 있다.
+
+   어긋난 두 영상을 평균 내면 이중상(ghost)이 생긴다. apap와 sweep은 "어긋남 자체를 줄이는" 방법이고,
    seam은 "어긋난 곳을 평균 내지 않고 한쪽만 고르는" 방법이다. 둘은 같이 쓸 수 있다.
 
 ═══════════════════════════════════════════════════════════════════════════
@@ -68,6 +75,7 @@ stitch.py — 3x3 카메라 어레이 영상 스티칭
     python stitch.py calibrate data/images                     # [1부] → calibration.json 생성
     python stitch.py image data/images                         # [2부] 정지 영상 9장 → output/panorama.png
     python stitch.py image data/images --warp apap --blend seam
+    python stitch.py image data/images --warp sweep --blend seam   # 우리 방식
     python stitch.py video data/video                          # [2부] 동영상 9개  → output/panorama.mp4
 
     python stitch.py calibrate data/images --feature orb       # ①을 SIFT 대신 ORB로
@@ -86,6 +94,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import parallax_sweep as ps   # 우리 방식(리그 구조를 이용한 시차 보정)의 구현
+
 # ───────────────────────── 설정값 ─────────────────────────
 GRID_ROWS, GRID_COLS = 3, 3
 NUM_CAMS = GRID_ROWS * GRID_COLS
@@ -97,10 +107,14 @@ RANSAC_THRESHOLD = 3.0   # ③에서 "이 짝은 H와 잘 맞는다"고 인정�
 MIN_INLIERS = 20         # ③에서 잘 맞는 짝이 이보다 적으면 그 카메라 쌍은 실패로 본다
 GAIN_PATCH = 31          # ⑤에서 밝기를 잴 때 주변 몇 픽셀을 평균 낼지 (31x31)
 MAX_CANVAS_PIXELS = 400_000_000   # 캔버스가 이보다 크면 캘리브레이션이 틀린 것으로 보고 중단
+CALIBRATION_VERSION = 2  # calibration.json 의 형식 번호. 저장 내용이 바뀌면 올린다 (옛 파일을 잘못 쓰지 않게)
 
-# ④-3 국소 워핑(APAP) 관련
-APAP_MAX_SHIFT = 60      # 호모그래피 예측에서 이 픽셀 이상 벗어난 짝은 틀린 짝으로 보고 쓰지 않는다
+# 시차(튀어나온 물체가 카메라마다 밀려 보이는 양) 관련 — ④-3, ④-4, ⑥-2 공통
+MAX_PARALLAX = 0.04      # 다룰 수 있는 최대 시차 = 영상 가로 길이의 4% (1920이면 77픽셀, 3072면 123픽셀)
+                         # 이보다 더 벗어난 짝은 틀린 짝으로 보고, 카메라 ROI에도 사방으로 이만큼 여유를 둔다
 APAP_EPIPOLAR_TOL = 3.0  # 시차가 "카메라가 떨어진 방향"에서 이 픽셀 이상 벗어난 짝도 틀린 짝으로 본다
+
+# ④-4 국소 워핑(APAP) 관련
 APAP_CELL = 40           # 격자 한 칸의 크기(픽셀). 칸마다 변환을 따로 구한다
 APAP_SIGMA = 60.0        # 한 격자점이 "주변 몇 픽셀 안의 짝"을 주로 참고할지 (가우시안 폭)
 APAP_GAMMA = 0.02        # 멀리 있는 짝에도 주는 최소 가중치 (0이면 불안정, 1이면 그냥 호모그래피)
@@ -453,30 +467,37 @@ def refine_jointly(homographies: list[np.ndarray], pair_results: dict, verbose: 
     return refined
 
 
-# ───────────── ④-3 국소 워핑 (APAP) ─────────────
+# ───────────── ④-3 시차 분석, ④-4 국소 워핑 (APAP) ─────────────
+
+def max_parallax(width: int) -> int:
+    """다룰 수 있는 최대 시차(픽셀). 영상이 클수록 같은 물체도 더 많은 픽셀만큼 밀리므로 가로 길이에 비례시킨다."""
+    return int(round(MAX_PARALLAX * width))
+
 
 def camera_roi(H: np.ndarray, width: int, height: int) -> tuple[int, int, int, int]:
     """카메라 영상이 가운데 좌표계에서 차지하는 직사각형 (x0, y0, 너비, 높이).
 
     영상의 네 모서리를 H로 옮겨서 그걸 감싸는 직사각형을 구하고,
-    국소 워핑으로 내용이 조금 더 밀려날 수 있으므로 사방으로 APAP_MAX_SHIFT 픽셀의 여유를 둔다.
-    ④-3과 ⑥이 반드시 같은 직사각형을 써야 하므로 함수 하나로 묶어 두었다.
+    시차 보정(apap, sweep)으로 내용이 조금 더 밀려날 수 있으므로 사방으로 max_parallax() 픽셀의 여유를 둔다.
+    ④-4와 ⑥이 반드시 같은 직사각형을 써야 하므로 함수 하나로 묶어 두었다.
     """
     corners = apply_homography(H, np.float32([[0, 0], [width, 0], [width, height], [0, height]]))
-    x0, y0 = np.floor(corners.min(axis=0)).astype(int) - APAP_MAX_SHIFT
-    x1, y1 = np.ceil(corners.max(axis=0)).astype(int) + APAP_MAX_SHIFT
+    pad = max_parallax(width)
+    x0, y0 = np.floor(corners.min(axis=0)).astype(int) - pad
+    x1, y1 = np.ceil(corners.max(axis=0)).astype(int) + pad
     return int(x0), int(y0), int(x1 - x0), int(y1 - y0)
 
 
-def build_tracks(homographies: list[np.ndarray], pair_results: dict, width: int, height: int) -> list[dict]:
-    """같은 지점을 찍은 특징점들을 카메라를 넘나들며 한 묶음(track)으로 모으고, 묶음마다 "목표 위치"를 정한다.
+def build_tracks(homographies: list[np.ndarray], pair_results: dict, width: int, height: int):
+    """④-3: 같은 지점을 찍은 특징점들을 카메라를 넘나들며 한 묶음(track)으로 모으고,
+    카메라별 "기준선 벡터"와 묶음별 "목표 위치"를 구한다.
 
     (1) 묶기
         쌍별 짝은 "0번의 a점 = 1번의 b점", "1번의 b점 = 2번의 c점"처럼 둘씩만 알려 준다.
         b점이 공통이므로 a, b, c는 모두 같은 지점이다 → 한 묶음 {0:a, 1:b, 2:c}.
         이렇게 고리를 따라가며 묶는 일을 union-find(서로소 집합)라는 자료구조로 한다.
 
-    (2) 목표 위치 = "가운데 카메라가 봤다면 그 점이 놓였을 위치"
+    (2) 시차의 규칙
         호모그래피로 가운데 좌표계에 옮겼을 때 각 카메라가 주장하는 위치 p_k 는, 그 점이 기준 평면 위에
         있으면 모두 같고, 평면에서 튀어나와 있으면 카메라마다 다르다 (시차).
         카메라들이 나란히 놓인 배열에서는 그 어긋남이 규칙적이다:
@@ -484,28 +505,31 @@ def build_tracks(homographies: list[np.ndarray], pair_results: dict, width: int,
             p_k  =  t  −  κ · b_k
 
             t   : 가운데 카메라에서 본 위치 (구하려는 목표 위치)
-            b_k : 카메라 k의 시야가 가운데 카메라에 비해 옮겨져 있는 양과 방향 ("기준선 벡터")
+            b_k : 카메라 k가 가운데 카메라에서 떨어져 있는 방향과 거리 ("기준선 벡터")
                   오른쪽 카메라는 (+, 0), 아래쪽 카메라는 (0, +) 방향이고 가운데 카메라는 (0, 0)이다.
             κ   : 그 점이 평면에서 얼마나 튀어나왔는지를 나타내는 숫자 하나 (평면 위면 0)
 
         즉 "가까운 물체일수록, 그리고 카메라가 가운데에서 멀수록 더 많이 밀려 보인다"는 뜻이다.
+
+    (3) 기준선 벡터 b_k 구하기
+        처음 어림: "카메라 k의 영상 한가운데가 가운데 좌표계에서 얼마나 옮겨지는가".
+        → 리그가 규칙적인 격자라는 점을 써서 9대의 값을 고르게 다듬고 (ps.grid_baselines)
+        → 튀어나온 물체 위의 특징점들이 실제로 밀린 방향에 맞게 한 번 더 다듬는다 (ps.refine_baselines)
+
+    (4) 묶음마다 t 와 κ 구하기 (ps.solve_tracks)
         묶음 하나당 미지수는 t(2개)와 κ(1개) 총 3개이고, 카메라 한 대가 식 2개(x, y)를 주므로
         두 대 이상이 본 점이면 최소제곱법으로 풀 수 있다.
-
         이렇게 하면 묶음에 어떤 카메라들이 들어 있든 목표 위치가 "가운데 카메라 시점"으로 통일된다.
         (단순히 묶음 안의 평균을 목표로 삼으면, 같은 물체 위의 점인데도 묶음마다 목표가 달라져서
          카메라들이 서로 다른 곳으로 휘고 이중상이 남는다. 처음에 그렇게 했다가 고친 부분이다.)
 
-    (3) 틀린 짝 걸러내기
+    (5) 틀린 짝 걸러내기
         시차는 반드시 b_k 방향으로만 생긴다. 그 방향과 어긋나게 벗어난 짝은 위 식에 맞지 않으므로
         (식과의 차이가 APAP_EPIPOLAR_TOL 픽셀을 넘으면) 틀린 짝으로 보고 버린다.
 
-    반환: [{"target": 목표 위치 t, "members": {카메라 번호: p_k}, "parallax": κ}, ...]
+    반환: (묶음 목록 [{"target": t, "members": {카메라 번호: p_k}, "parallax": κ}, ...],  기준선 벡터 [9, 2])
     """
-    # 기준선 벡터 b_k: 영상 한가운데 점이 가운데 좌표계에서 얼마나 옮겨지는가
-    image_center = np.array([[width / 2, height / 2]])
-    baselines = [apply_homography(H, image_center)[0] - image_center[0] for H in homographies]
-
+    # (1) union-find
     parent: dict = {}
 
     def find(node):
@@ -516,11 +540,12 @@ def build_tracks(homographies: list[np.ndarray], pair_results: dict, width: int,
         return node
 
     position = {}   # (카메라 번호, 특징점 번호) → 가운데 좌표계에서의 위치
+    limit = max_parallax(width)
     for (i, j), result in pair_results.items():
         moved_i = apply_homography(homographies[i], result["all_points_i"])
         moved_j = apply_homography(homographies[j], result["all_points_j"])
         # 호모그래피 예측과 너무 동떨어진 짝은 시차가 아니라 그냥 틀린 짝일 가능성이 높다 → 제외
-        plausible = np.linalg.norm(moved_i - moved_j, axis=1) < APAP_MAX_SHIFT
+        plausible = np.linalg.norm(moved_i - moved_j, axis=1) < limit
         for a, b, pos_a, pos_b in zip(result["all_index_i"][plausible], result["all_index_j"][plausible],
                                       moved_i[plausible], moved_j[plausible]):
             node_a, node_b = (i, int(a)), (j, int(b))
@@ -533,27 +558,46 @@ def build_tracks(homographies: list[np.ndarray], pair_results: dict, width: int,
     for node in position:
         groups[find(node)].append(node)
 
-    tracks = []
+    # 계산을 한꺼번에 하려고 "관측" 단위의 배열로 풀어 놓는다: 관측 하나 = (묶음 번호, 카메라 번호, 위치)
+    members_list, track_id, cam_id, points = [], [], [], []
     for nodes in groups.values():
         cams = [cam for cam, _ in nodes]
         if len(set(cams)) < len(cams):
             continue   # 한 카메라의 서로 다른 두 점이 "같은 지점"으로 묶였다 = 어딘가 틀린 짝이 끼었다 → 버림
-        members = {cam: position[(cam, idx)] for cam, idx in nodes}
+        for cam, idx in nodes:
+            track_id.append(len(members_list))
+            cam_id.append(cam)
+            points.append(position[(cam, idx)])
+        members_list.append({cam: position[(cam, idx)] for cam, idx in nodes})
 
-        # (2) 연립방정식  t − κ·b_k = p_k  을 최소제곱법으로 푼다. 미지수 순서: (t_x, t_y, κ)
-        A = np.zeros((2 * len(cams), 3))
-        rhs = np.zeros(2 * len(cams))
-        for n, cam in enumerate(cams):
-            A[2 * n] = [1, 0, -baselines[cam][0]]       # x 방향 식
-            A[2 * n + 1] = [0, 1, -baselines[cam][1]]   # y 방향 식
-            rhs[2 * n:2 * n + 2] = members[cam]
-        solution, *_ = np.linalg.lstsq(A, rhs, rcond=None)
+    # (3) 기준선 벡터
+    image_center = np.array([[width / 2, height / 2]])
+    rough = np.array([apply_homography(H, image_center)[0] - image_center[0] for H in homographies])
+    baselines = ps.grid_baselines(rough, GRID_ROWS, GRID_COLS)
+    if not members_list:
+        return [], baselines
+    track_id, cam_id, points = np.array(track_id), np.array(cam_id), np.array(points, np.float64)
+    baselines = ps.refine_baselines(track_id, cam_id, points, baselines, CENTER, APAP_EPIPOLAR_TOL)
 
-        # (3) 식에 잘 맞지 않으면 틀린 짝
-        if np.abs(A @ solution - rhs).max() > APAP_EPIPOLAR_TOL:
-            continue
-        tracks.append({"target": solution[:2], "members": members, "parallax": float(solution[2])})
-    return tracks
+    # (4)(5) 묶음마다 t, κ 를 구하고 식에 잘 맞는 묶음만 남긴다
+    target, kappa, worst = ps.solve_tracks(track_id, cam_id, points, baselines, len(members_list))
+    tracks = [{"target": target[n], "members": members_list[n], "parallax": float(kappa[n])}
+              for n in range(len(members_list)) if worst[n] <= APAP_EPIPOLAR_TOL]
+    return tracks, baselines
+
+
+def parallax_range(tracks: list[dict], baselines: np.ndarray) -> tuple[float, float]:
+    """특징점 묶음들의 κ 분포로부터 "이 장면에서 κ가 대략 어느 범위에 있는지"를 어림한다.
+
+    ⑥-2(우리 방식)에서 κ 후보를 이 범위 안에서만 시험한다. 범위가 좁을수록 빠르고 엉뚱한 값에 속을 일도 적다.
+    특징점이 안 잡힌 물체가 더 튀어나와 있을 수도 있으므로 양쪽으로 여유를 둔다.
+    """
+    kappas = np.array([t["parallax"] for t in tracks]) if tracks else np.zeros(1)
+    low, high = np.percentile(kappas, [0.5, 99.5])     # 양 끝 0.5%는 튀는 값일 수 있어 버린다
+    low, high = min(float(low), 0.0), max(float(high), 0.0)
+    reach = float(np.linalg.norm(baselines, axis=1).max())
+    margin = 0.15 * (high - low) + 4.0 / reach         # 범위의 15% + (가장 먼 카메라 기준) 4픽셀
+    return low - margin, high + margin
 
 
 def moving_dlt(source: np.ndarray, target: np.ndarray, nodes: np.ndarray) -> np.ndarray:
@@ -611,9 +655,9 @@ def moving_dlt(source: np.ndarray, target: np.ndarray, nodes: np.ndarray) -> np.
     return moved[:, :2] / moved[:, 2:3]
 
 
-def compute_local_warps(homographies: list[np.ndarray], pair_results: dict,
+def compute_local_warps(homographies: list[np.ndarray], tracks: list[dict],
                         width: int, height: int, verbose: bool = True) -> list[dict]:
-    """④-3: 카메라마다 "호모그래피로 옮긴 뒤 추가로 얼마나 더 휘어야 하는가"를 격자 위의 이동량으로 구한다.
+    """④-4: 카메라마다 "호모그래피로 옮긴 뒤 추가로 얼마나 더 휘어야 하는가"를 격자 위의 이동량으로 구한다.
 
     왜 필요한가:
         호모그래피는 평면 하나만 정확히 맞춘다. 그 평면에서 튀어나온 물체는 겹침 영역에서
@@ -622,7 +666,7 @@ def compute_local_warps(homographies: list[np.ndarray], pair_results: dict,
         조금씩 다른 호모그래피를 써서, 전체적으로는 호모그래피처럼 보이되 국소적으로는 짝에 더 잘 맞게 한다.
 
     여기서의 구현 (카메라 9대에 맞게 구성):
-        1. build_tracks()로 모든 카메라에 걸친 "같은 지점" 묶음과 그 목표 위치를 구한다.
+        1. ④-3의 build_tracks()가 구한, 모든 카메라에 걸친 "같은 지점" 묶음과 그 목표 위치를 받는다.
            목표 위치는 "가운데 카메라에서 본 위치"이므로, 결과 파노라마는 가운데 카메라 한 대가
            넓게 찍은 것처럼 시점이 통일된다. (가운데 카메라 자신은 휘지 않는다.)
         2. 카메라 k에 대해 짝 (목표 위치 → 카메라 k가 호모그래피로 주장하는 위치)를 모은다.
@@ -637,8 +681,6 @@ def compute_local_warps(homographies: list[np.ndarray], pair_results: dict,
 
     반환: 카메라별 {"roi": (x0, y0, w, h), "grid": 격자점별 이동량 [ny, nx, 2]}
     """
-    tracks = build_tracks(homographies, pair_results, width, height)
-
     warps = []
     for k in range(NUM_CAMS):
         x0, y0, w, h = camera_roi(homographies[k], width, height)
@@ -798,9 +840,19 @@ def run_calibration(images: list[np.ndarray], feature: str = "sift",
     say("④-2 모든 쌍을 동시에 맞추도록 다듬는 중...")
     homographies = refine_jointly(homographies, pair_results, verbose)
 
-    # ④-3 국소 워핑
-    say("④-3 국소 워핑(APAP) 계산 중...   (휘는 양이 0에 가까우면 시차가 거의 없는 장면이라는 뜻)")
-    local_warps = compute_local_warps(homographies, pair_results, width, height, verbose)
+    # ④-3 시차 분석
+    say("④-3 시차 분석 중...   (튀어나온 물체가 카메라마다 어느 방향으로 밀려 보이는지 = 기준선 벡터)")
+    tracks, baselines = build_tracks(homographies, pair_results, width, height)
+    kappa_range = parallax_range(tracks, baselines)
+    reach = float(np.linalg.norm(baselines, axis=1).max())
+    say(f"   여러 카메라에 걸친 같은 지점 묶음 {len(tracks)}개")
+    for k in range(NUM_CAMS):
+        say(f"   카메라 {k}: 기준선 벡터 ({baselines[k][0]:8.1f}, {baselines[k][1]:8.1f})")
+    say(f"   이 장면의 시차 범위(가장 먼 카메라 기준): {kappa_range[0] * reach:.0f} ~ {kappa_range[1] * reach:.0f}px")
+
+    # ④-4 국소 워핑
+    say("④-4 국소 워핑(APAP) 계산 중...   (휘는 양이 0에 가까우면 시차가 거의 없는 장면이라는 뜻)")
+    local_warps = compute_local_warps(homographies, tracks, width, height, verbose)
 
     # ⑤ 밝기/색 보정
     say("⑤ 밝기/색 보정 계수 계산 중...")
@@ -810,11 +862,14 @@ def run_calibration(images: list[np.ndarray], feature: str = "sift",
         say(f"   카메라 {k}: gain  B {b:.3f}  G {g:.3f}  R {r:.3f}")
 
     calibration = {
+        "version": CALIBRATION_VERSION,
         "grid": [GRID_ROWS, GRID_COLS],
         "image_size": [width, height],
         "feature": feature,
         "homographies": [H.tolist() for H in homographies],   # 카메라 k → 가운데 카메라
         "gains": gains.tolist(),                              # 카메라 k의 (B, G, R) 배율
+        "baselines": np.round(baselines, 3).tolist(),         # 카메라 k의 기준선 벡터 b_k (우리 방식에서 사용)
+        "parallax_range": list(kappa_range),                  # 이 장면의 κ 범위 어림 (우리 방식에서 사용)
         "local_warps": [{"roi": w["roi"], "grid": np.round(w["grid"], 3).tolist()} for w in local_warps],
         "pairs": [{"i": i, "j": j, "matches": r["matches"], "inliers": r["inliers"], "error": round(r["error"], 3)}
                   for (i, j), r in pair_results.items()],
@@ -836,8 +891,12 @@ def calibrate(folder: str, out_path: str, debug_dir: str | None, feature: str):
 
 # ───────────── ⑥ 배치 준비 ─────────────
 
-def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = True) -> dict:
+def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = True,
+                 frames: list[np.ndarray] | None = None, verbose: bool = False) -> dict:
     """캘리브레이션 결과로부터 "프레임마다 반복해서 쓸 것들"을 미리 계산해 둔다.
+
+    frames 는 warp="sweep"(우리 방식)일 때만 필요하다. 시차 지도는 "장면에 무엇이 어디에 놓여 있는가"에
+    따라 달라지므로, 캘리브레이션 결과만으로는 만들 수 없고 실제 영상 9장을 봐야 하기 때문이다.
 
     (a) 캔버스 크기
         각 카메라 영상이 가운데 카메라 좌표계에서 차지하는 직사각형(ROI)을 구하고,
@@ -861,9 +920,13 @@ def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = T
 
     (c) 워핑 방법 (warp)
         "homography": H 하나로 변형한다. cv2.warpPerspective 가 알아서 해 준다.
-        "apap"      : ④-3에서 구한 격자 이동량까지 반영한다. 행렬 하나로 표현되지 않으므로
+        "apap"      : ④-4에서 구한 격자 이동량까지 반영한다. 행렬 하나로 표현되지 않으므로
                       "결과의 각 픽셀이 원본의 어느 좌표에서 색을 가져오는가"를 적은 지도(map)를
                       미리 만들어 두고, 프레임마다 cv2.remap 으로 그 지도대로 옮긴다.
+        "sweep"     : ★우리 방식★ ⑥-2에서 픽셀마다 구한 κ(튀어나온 정도)만큼 되돌려 놓는다.
+                      apap와 마찬가지로 지도를 만들어 두고 cv2.remap 으로 옮긴다.
+                      추가로, 다른 물체에 가려서 그 카메라에서는 보이지 않는 픽셀을 찾아 가중치를 0으로 만든다.
+                      (그 픽셀은 그곳이 실제로 보이는 다른 카메라가 맡는다.)
 
     (d) 블렌딩 가중치
         겹치는 영역에서 여러 카메라를 어떤 비율로 섞을지 정하는 값.
@@ -896,6 +959,19 @@ def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = T
     if canvas_w * canvas_h > MAX_CANVAS_PIXELS:
         raise SystemExit(f"캔버스가 비정상적으로 큽니다 ({canvas_w}x{canvas_h}). 캘리브레이션을 다시 확인하세요.")
 
+    # ⑥-2 (우리 방식) 시차 지도: 영상 9장을 직접 비교해서 픽셀마다 κ를 구한다
+    parallax = None
+    if warp == "sweep":
+        if frames is None:
+            raise SystemExit("warp='sweep' 은 영상 9장이 있어야 시차 지도를 만들 수 있습니다.")
+        if "baselines" not in calibration:
+            raise SystemExit("이 calibration.json 은 옛 형식입니다. 'python stitch.py calibrate <폴더>' 를 다시 실행하세요.")
+        baselines = np.array(calibration["baselines"], np.float64)
+        # 밝기 비교가 목적이므로 --no-gain 이어도 여기서는 항상 보정된 밝기로 비교한다
+        parallax = ps.sweep_parallax(frames, homographies, baselines, np.array(calibration["gains"], np.float32),
+                                     rois, (xmin, ymin), (canvas_w, canvas_h),
+                                     calibration["parallax_range"], max_parallax(width), verbose)
+
     # (d) 원본 영상 크기의 가중치 지도: 가장 가까운 가장자리까지의 거리
     dist_x = np.minimum(np.arange(width) + 1, width - np.arange(width))      # 좌우 가장자리까지 거리
     dist_y = np.minimum(np.arange(height) + 1, height - np.arange(height))   # 상하 가장자리까지 거리
@@ -919,13 +995,40 @@ def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = T
         elif warp == "apap":
             cam["H_roi"] = None
             cam["map"] = build_local_map(homographies[k], calibration["local_warps"][k])
+        elif warp == "sweep":
+            cam["H_roi"] = None
+            cam["map"], visible = ps.build_sweep_map(homographies[k], baselines[k], rois[k], (xmin, ymin), parallax, k)
         else:
-            raise SystemExit(f"모르는 워핑 방식: {warp} (homography 또는 apap)")
+            raise SystemExit(f"모르는 워핑 방식: {warp} (homography, apap, sweep)")
 
         cam["weight"] = warp_camera(weight_src, cam)   # (d) 영상과 똑같이 워핑한 가중치
+        if warp == "sweep":
+            # 가려진 픽셀은 가중치 0. 경계가 칼같이 끊기면 섞을 때 선이 보일 수 있어서,
+            # "보이는 쪽"의 가장자리 몇 픽셀은 가중치를 서서히 줄인다 (가려진 쪽은 계속 0).
+            soft = cv2.GaussianBlur(visible.astype(np.float32), (0, 0), 2.0) * visible
+            cam["weight_unmasked"] = cam["weight"]
+            cam["weight"] = cam["weight"] * soft
         cameras.append(cam)
 
+    if warp == "sweep":
+        # 가려짐 판정 때문에 "아무 카메라도 맡지 않는" 구멍이 생기면 안 된다.
+        # (한 대만 보는 곳인데 그 한 대가 가려졌다고 판정된 경우. 실제로 어느 카메라에도 안 보이는 배경이거나
+        #  판정이 틀린 경우다.) 그런 곳은 가려짐 판정을 무시하고 원래 가중치를 되돌린다.
+        before = np.zeros((canvas_h, canvas_w), bool)
+        after = np.zeros((canvas_h, canvas_w), bool)
+        for cam in cameras:
+            region = (slice(cam["y"], cam["y"] + cam["h"]), slice(cam["x"], cam["x"] + cam["w"]))
+            before[region] |= cam["weight_unmasked"] > 0.005
+            after[region] |= cam["weight"] > 0.005
+        hole = before & ~after
+        for cam in cameras:
+            region = (slice(cam["y"], cam["y"] + cam["h"]), slice(cam["x"], cam["x"] + cam["w"]))
+            cam["weight"][hole[region]] = cam["weight_unmasked"][hole[region]]
+            del cam["weight_unmasked"]
+
     return {"canvas_size": (canvas_w, canvas_h), "image_size": (width, height),
+            "origin": (xmin, ymin),      # 캔버스의 (0, 0)이 가운데 카메라 좌표계에서 어디인가 (정답과 비교할 때 쓴다)
+            "parallax": parallax,        # 우리 방식일 때의 시차 지도 (그 외에는 None)
             "cameras": cameras, "seam_masks": None}
 
 
@@ -1140,21 +1243,25 @@ def load_calibration(path: str) -> dict:
     path = Path(path)
     if not path.exists():
         raise SystemExit(f"{path} 가 없습니다. 먼저 'python stitch.py calibrate <폴더>' 를 실행하세요.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    calibration = json.loads(path.read_text(encoding="utf-8"))
+    if calibration.get("version") != CALIBRATION_VERSION:
+        raise SystemExit(f"{path} 는 옛 형식입니다. 'python stitch.py calibrate <폴더>' 를 다시 실행하세요.")
+    return calibration
 
 
-def check_frame_size(frame: np.ndarray, layout: dict):
+def check_frame_size(frame: np.ndarray, calibration: dict):
     """호모그래피는 픽셀 좌표 기준이라 해상도가 다르면 통째로 틀려진다. 그래서 반드시 확인한다."""
     h, w = frame.shape[:2]
-    if (w, h) != tuple(layout["image_size"]):
+    if (w, h) != tuple(calibration["image_size"]):
         raise SystemExit(f"입력 해상도 {w}x{h} 가 캘리브레이션 때의 해상도 "
-                         f"{layout['image_size'][0]}x{layout['image_size'][1]} 와 다릅니다.")
+                         f"{calibration['image_size'][0]}x{calibration['image_size'][1]} 와 다릅니다.")
 
 
 def stitch_images(args):
-    layout = build_layout(load_calibration(args.calibration), args.warp, use_gain=not args.no_gain)
+    calibration = load_calibration(args.calibration)
     frames = [read_first_frame(p) for p in find_camera_files(args.folder)]
-    check_frame_size(frames[0], layout)
+    check_frame_size(frames[0], calibration)
+    layout = build_layout(calibration, args.warp, use_gain=not args.no_gain, frames=frames, verbose=True)
 
     start = time.time()
     panorama = stitch_frame(frames, layout, args.blend)
@@ -1163,12 +1270,21 @@ def stitch_images(args):
     out = Path(args.output or "output/panorama.png")
     save_image(out, panorama)
     save_image(out.with_name(out.stem + "_layout.jpg"), draw_layout(panorama, layout))
+    if layout["parallax"] is not None:   # 우리 방식: 시차 지도도 그림으로 남긴다 (파랑 = 벽, 빨강 = 많이 튀어나옴)
+        save_image(out.with_name(out.stem + "_parallax.jpg"), ps.colorize_parallax(layout["parallax"], layout["canvas_size"]))
     print(f"[{args.warp} + {args.blend}] 캔버스 {panorama.shape[1]}x{panorama.shape[0]}, 합성 {elapsed:.1f}초 → {out}")
 
 
 def stitch_video(args):
-    layout = build_layout(load_calibration(args.calibration), args.warp, use_gain=not args.no_gain)
-    captures = [cv2.VideoCapture(str(p)) for p in find_camera_files(args.folder)]
+    calibration = load_calibration(args.calibration)
+    paths = find_camera_files(args.folder)
+    # 우리 방식의 시차 지도는 첫 프레임으로 한 번만 만든다. "배경과 물체는 가만히 있다"는 가정이다.
+    # 튀어나온 물체가 영상 도중에 움직인다면 그 물체 주변은 프레임이 지날수록 어긋난다.
+    # (그럴 때는 일정 프레임마다 build_layout 을 다시 불러 지도를 새로 만들어야 한다. 그만큼 느려진다.)
+    first_frames = [read_first_frame(p) for p in paths]
+    check_frame_size(first_frames[0], calibration)
+    layout = build_layout(calibration, args.warp, use_gain=not args.no_gain, frames=first_frames, verbose=True)
+    captures = [cv2.VideoCapture(str(p)) for p in paths]
     fps = captures[0].get(cv2.CAP_PROP_FPS) or 30.0
 
     # 동영상 코덱은 가로·세로가 짝수여야 하는 경우가 많아서 홀수면 1픽셀 잘라 낸다
@@ -1199,8 +1315,6 @@ def stitch_video(args):
             frames.append(frame)
         if len(frames) < NUM_CAMS:   # 어느 한 카메라라도 영상이 끝나면 종료
             break
-        if count == 0:
-            check_frame_size(frames[0], layout)
 
         writer.write(stitch_frame(frames, layout, args.blend)[:out_h, :out_w])
         count += 1
@@ -1233,7 +1347,8 @@ def main():
         p.add_argument("folder", help="cam_행_열.* 파일이 있는 폴더")
         p.add_argument("-o", "--output", help="출력 파일 경로")
         p.add_argument("-c", "--calibration", default="calibration.json")
-        p.add_argument("--warp", default="homography", choices=["homography", "apap"], help="정렬 방식")
+        p.add_argument("--warp", default="homography", choices=["homography", "apap", "sweep"],
+                       help="정렬 방식 (sweep = 우리 방식: 리그 구조를 이용한 시차 보정)")
         p.add_argument("--blend", default="feather", choices=["feather", "seam", "none"], help="블렌딩 방식")
         p.add_argument("--no-gain", action="store_true", help="밝기/색 보정 끄기 (비교용)")
 

@@ -61,9 +61,9 @@ import numpy as np
 # ───────────────────────── 리그 제원 ─────────────────────────
 # ★추정★ 표시가 있는 값은 사진을 보고 어림한 것이다. 실제 값을 알게 되면 여기만 고치면 된다.
 ROWS, COLS = 3, 3            # 카메라 배열 (3행 3열)
-CAM_W, CAM_H = 1920, 1200    # 카메라 해상도 (확정: HIKROBOT, 9대 모두 동일)
+CAM_W, CAM_H = 3072, 2048    # 카메라 해상도. 실제 카메라(MV-CE060-10UC)에서 읽은 값. --size 로 변경 가능
 FOCAL_MM = 25.0              # 렌즈 초점거리 (사진의 렌즈 표기 "25mm 1:2.0 1/1.8" 에서 확인)
-PIXEL_UM = 3.45              # ★추정★ 센서의 픽셀 한 칸 크기(마이크로미터). 카메라 모델명으로 확인 필요
+PIXEL_UM = 2.4               # 센서의 픽셀 한 칸 크기(마이크로미터). MV-CE060-10UC 제원표 값. --pixel-um 으로 변경 가능
 PITCH_X_MM = 120.0           # ★추정★ 이웃 카메라의 좌우 간격 (렌즈 중심 사이 거리)
 PITCH_Y_MM = 130.0           # ★추정★ 이웃 카메라의 상하 간격
 DISTANCE_MM = 1200.0         # 카메라에서 벽까지의 거리 (촬영할 때 정하는 값, --distance 로 변경 가능)
@@ -97,7 +97,7 @@ def rig_geometry(distance_mm: float) -> dict:
 
     → 벽 위의 1 mm 는 센서 위에서 f/D mm 이고, 픽셀로는 (f/D) / (픽셀 크기) 칸이다.
     """
-    focal_px = FOCAL_MM * 1000.0 / PIXEL_UM        # 초점거리를 "픽셀 칸 수"로 나타낸 값 (25mm / 3.45um ≈ 7246)
+    focal_px = FOCAL_MM * 1000.0 / PIXEL_UM        # 초점거리를 "픽셀 칸 수"로 나타낸 값 (25mm / 2.4um ≈ 10417)
     mm_per_px = distance_mm / focal_px             # 벽 위에서 픽셀 한 칸이 차지하는 길이 (mm)
 
     # 이웃 카메라는 B mm 옆에 있으므로, 벽 그림에서 B / mm_per_px 픽셀만큼 옮겨진 영역을 본다.
@@ -276,14 +276,22 @@ def draw_ball(scene: np.ndarray, t: float) -> np.ndarray:
 
 
 def main():
+    global CAM_W, CAM_H, PIXEL_UM   # --size, --pixel-um 옵션으로 덮어쓸 전역 상수들
     parser = argparse.ArgumentParser(description="3x3 카메라 어레이 가짜 데이터 생성")
     parser.add_argument("--source", help="벽 그림으로 쓸 내 사진 경로 (없으면 자동 생성)")
     parser.add_argument("--out", default="data", help="출력 폴더")
     parser.add_argument("--seed", type=int, default=0, help="난수 시드 (같은 값이면 항상 같은 데이터)")
     parser.add_argument("--distance", type=float, default=DISTANCE_MM, help="카메라에서 벽까지 거리(mm)")
     parser.add_argument("--flat", action="store_true", help="카드 없이 벽만 (시차 없음)")
+    parser.add_argument("--size", default=f"{CAM_W}x{CAM_H}",
+                        help="카메라 해상도 '가로x세로' (작게 주면 빨리 돌려 볼 수 있다. 예: 1920x1200)")
+    parser.add_argument("--pixel-um", type=float, default=PIXEL_UM, help="센서 픽셀 크기(마이크로미터)")
     parser.add_argument("--no-video", action="store_true", help="동영상은 만들지 않음 (빠름)")
     args = parser.parse_args()
+
+    # 해상도와 픽셀 크기는 이 파일의 여러 함수가 전역 상수로 쓰고 있으므로, 옵션으로 받은 값을 전역에 덮어쓴다.
+    CAM_W, CAM_H = (int(v) for v in args.size.lower().split("x"))
+    PIXEL_UM = args.pixel_um
 
     rng = np.random.default_rng(args.seed)
     geo = rig_geometry(args.distance)
@@ -308,6 +316,10 @@ def main():
         scene = make_scene(geo, rng)
     cards = [] if args.flat else make_cards(geo, rng)
     cv2.imwrite(str(out / "scene.png"), scene)
+    # 채점용 정답 그림: "가운데 카메라 자리에 아주 넓게 찍는 카메라 한 대가 있었다면 보였을 장면".
+    # 스티칭의 목표가 바로 이 그림이므로, 알고리즘별 결과를 이것과 비교하면 점수를 매길 수 있다.
+    # (카드는 가운데 카메라에서 본 위치에 놓인다. 다른 카메라들은 카드를 조금씩 밀린 위치에서 본다.)
+    cv2.imwrite(str(out / "scene_center.png"), scene_seen_from(scene, cards, geo, ROWS // 2, COLS // 2))
     for card in cards:
         shift = geo["step_x"] * card["k"]
         print(f"카드(높이 {card['height_mm']:.0f} mm): 이웃 카메라 사이에서 벽 대비 약 {shift:.0f}px 어긋나 보임")
@@ -342,6 +354,10 @@ def main():
         "rig": {"focal_mm": FOCAL_MM, "pixel_um": PIXEL_UM, "pitch_mm": [PITCH_X_MM, PITCH_Y_MM],
                 "distance_mm": args.distance, "overlap": [geo["overlap_x"], geo["overlap_y"]]},
         "scene_size": [geo["scene_w"], geo["scene_h"]],
+        "step_px": [geo["step_x"], geo["step_y"]],   # 이웃 카메라 사이에 벽 그림이 옮겨지는 양 (픽셀)
+        # 카드: 벽 그림 좌표에서의 위치·크기(가운데 카메라 기준)와 시차 계수 k
+        "cards": [{"x": card["x"], "y": card["y"], "w": card["sprite"].shape[1], "h": card["sprite"].shape[0],
+                   "k": card["k"], "height_mm": card["height_mm"]} for card in cards],
         "cameras": [
             {"row": cam["row"], "col": cam["col"],
              "H_scene_to_cam": cam["H_scene_to_cam"].tolist(),

@@ -4,6 +4,9 @@ make_figures.py — 과제 1-1의 결과물 3종을 한 번에 만든다
     결과물 1. 원본 영상 vs 스티칭된 영상        → fig1_input_vs_stitched.png  (+ 동영상이 있으면 .mp4)
     결과물 2. 특징점 매칭 결과                  → fig2_feature_matching.png   (+ 수치 표 .csv)
     결과물 3. 알고리즘별 중첩 영역 확대 비교     → fig3_algorithm_comparison.png, fig3_zoom_only.png (+ 수치 표 .csv)
+              비교 대상: (a) Homography  (b) APAP  (c) 이음새 방식 또는 딥러닝 결과  (d) 우리 방식
+              우리 방식의 부산물인 시차(깊이) 지도 → fig3_parallax_map.png
+              가짜 데이터라면 정답 그림과 비교한 점수표 → fig3_scores_vs_truth.csv
 
 실행
     python make_figures.py data/images                      # 정지 영상 9장으로 그림 3종
@@ -11,7 +14,9 @@ make_figures.py — 과제 1-1의 결과물 3종을 한 번에 만든다
     python make_figures.py data/real                        # 실제 카메라로 찍은 폴더도 똑같이
 
     선택 옵션
-    --warp / --blend     결과물 1에 쓸 "대표" 방식 (기본: homography + seam)
+    --warp / --blend     결과물 1에 쓸 "대표" 방식 (기본: sweep + seam = 우리 방식)
+    --deep 그림파일      다른 프로그램(예: 딥러닝 UDIS++)으로 만든 스티칭 결과. 주면 결과물 3의 (c) 자리에 넣는다
+    --deep-name 이름     그 그림에 붙일 이름 (기본: "UDIS++ (deep learning)")
     --zoom x,y,w,h       결과물 3에서 확대할 위치를 직접 지정 (파노라마 픽셀 좌표). 생략하면 자동 선택
     --out 폴더           출력 폴더 (기본: output/figures)
 
@@ -28,16 +33,23 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import evaluate as E
+import parallax_sweep as ps
 import stitch as S
 
-# 결과물 3에서 비교할 알고리즘 조합: (정렬 방식, 블렌딩 방식, 그림에 적을 이름)
-# 정렬 2가지 × 블렌딩 2가지 = 4가지. 한 번에 하나씩만 바꿔 보도록 짜서 "무엇이 차이를 만드는지" 드러나게 했다.
+# 결과물 3에서 비교할 알고리즘: (정렬 방식, 블렌딩 방식, 그림에 적을 이름)
+# 과제 자료의 예시 그림이 "(a) Homography (b) APAP (c) 딥러닝 (d) Our model" 구성이라 그에 맞췄다.
+#   (a)(b) 기존 방식은 논문들이 흔히 보여 주는 대로 단순 평균(feather)으로 섞는다 → 어긋남이 그대로 드러난다.
+#   (c)    딥러닝 결과 그림을 --deep 으로 주면 그것을 넣고, 없으면 "호모그래피 + 이음새" 방식을 넣는다.
+#   (d)    우리 방식: 리그 구조를 이용한 시차 보정 + 이음새.
 ALGORITHMS = [
-    ("homography", "feather", "(a) Global homography + Feather blending"),
-    ("apap",       "feather", "(b) APAP local warp + Feather blending"),
-    ("homography", "seam",    "(c) Global homography + Graph-cut seam + Multi-band"),
-    ("apap",       "seam",    "(d) APAP local warp + Graph-cut seam + Multi-band"),
+    ("homography", "feather", "(a) Homography"),
+    ("apap",       "feather", "(b) APAP"),
+    ("homography", "seam",    "(c) Homography + seam cutting"),
+    ("sweep",      "seam",    "(d) Ours: rig-aware plane sweep"),
 ]
+# 표에만 넣을 추가 조합 (그림에는 안 넣는다): "우리 방식의 효과가 정렬에서 오는지 이음새에서 오는지" 구분하려고
+EXTRA_SCORED = [("sweep", "feather", "Ours without seam (sweep + feather)")]
 
 # 결과물 2에서 비교할 특징점 방식과, 대표로 보여줄 카메라 쌍 (가운데-오른쪽, 가운데-아래, 왼쪽 위 구석)
 FEATURE_METHODS = ["sift", "orb"]
@@ -279,51 +291,133 @@ def panel_with_inset(panorama: np.ndarray, zoom: tuple[int, int, int, int], pane
     return panel
 
 
-def figure3(frames: list[np.ndarray], calibration: dict, zoom, out_dir: Path):
-    """같은 9장을 알고리즘 4가지로 스티칭하고, 같은 위치를 확대해 나란히 비교한다.
+def locate_in_other(reference: np.ndarray, other: np.ndarray, zoom: tuple[int, int, int, int]):
+    """우리 파노라마(reference)의 확대 창이 "다른 프로그램이 만든 결과 그림(other)"에서는 어디인지 찾는다.
 
-    반환: (전체 비교 그림, 확대 부분만 모은 그림, 알고리즘별 파노라마 dict)
+    다른 프로그램의 결과는 그림 크기도, 좌표도 우리 것과 다르다. 그래서 두 그림 사이에서 특징점을 짝지어
+    "우리 그림 → 그 그림" 호모그래피를 구하고, 확대 창의 네 모서리를 그 변환으로 옮긴다.
+    옮겨진 네 점을 감싸는 직사각형이 그 그림에서 같은 곳을 가리키는 창이다. 못 찾으면 None.
     """
-    panoramas, metrics = {}, []
-    layouts = {warp: S.build_layout(calibration, warp) for warp in ("homography", "apap")}
+    def small(image):   # 특징점은 줄인 그림에서 찾아도 충분하다 (빠르다)
+        scale = min(1.0, 1600 / image.shape[1])
+        return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA), scale
 
-    # 정렬 방식별 "겹침 영역 어긋남" 수치 (블렌딩과 무관하게, 정렬이 얼마나 잘 됐는지만 재는 값)
-    disagreements = {}
-    for warp, layout in layouts.items():
+    ref_small, ref_scale = small(reference)
+    other_small, other_scale = small(other)
+    sift = cv2.SIFT_create(4000)
+    kp_a, desc_a = sift.detectAndCompute(cv2.cvtColor(ref_small, cv2.COLOR_BGR2GRAY), None)
+    kp_b, desc_b = sift.detectAndCompute(cv2.cvtColor(other_small, cv2.COLOR_BGR2GRAY), None)
+    if desc_a is None or desc_b is None:
+        return None
+    pairs = [m for m, n in (pair for pair in cv2.BFMatcher(cv2.NORM_L2).knnMatch(desc_a, desc_b, k=2) if len(pair) == 2)
+             if m.distance < 0.75 * n.distance]
+    if len(pairs) < 20:
+        return None
+    src = np.float32([kp_a[m.queryIdx].pt for m in pairs]) / ref_scale       # 우리 그림의 원래 좌표
+    dst = np.float32([kp_b[m.trainIdx].pt for m in pairs]) / other_scale     # 그 그림의 원래 좌표
+    H, _ = cv2.findHomography(src, dst, cv2.RANSAC, 5.0)
+    if H is None:
+        return None
+    x, y, w, h = zoom
+    corners = cv2.perspectiveTransform(np.float32([[[x, y]], [[x + w, y]], [[x + w, y + h]], [[x, y + h]]]), H).reshape(4, 2)
+    x0, y0 = np.floor(corners.min(axis=0)).astype(int)
+    x1, y1 = np.ceil(corners.max(axis=0)).astype(int)
+    x0, y0 = max(x0, 0), max(y0, 0)
+    x1, y1 = min(x1, other.shape[1]), min(y1, other.shape[0])
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return None
+    return int(x0), int(y0), int(x1 - x0), int(y1 - y0)
+
+
+def figure3(frames: list[np.ndarray], calibration: dict, zoom, out_dir: Path, truth: dict | None = None,
+            deep: np.ndarray | None = None, deep_name: str = "UDIS++ (deep learning)"):
+    """같은 9장을 여러 알고리즘으로 스티칭하고, 같은 위치를 확대해 나란히 비교한다.
+
+    truth : 가짜 데이터의 정답 (evaluate.find_truth 의 결과). 있으면 정답 대비 점수표도 만든다.
+    deep  : 다른 프로그램(딥러닝 등)이 만든 결과 그림. 있으면 (c) 자리에 넣는다.
+
+    반환: (전체 비교 그림, 확대 부분만 모은 그림, 알고리즘별 파노라마 dict, 시차 지도 그림 또는 None)
+    """
+    assert ALGORITHMS[0][0] == "homography"   # 확대 위치를 기본 방식의 어긋남으로 정하므로 맨 먼저 계산돼야 한다
+    wanted = ALGORITHMS + EXTRA_SCORED
+    panoramas, metrics, scores = {}, [], []
+    truth_image = regions = parallax_picture = None
+
+    # 정렬 방식마다 한 번씩만 배치(layout)를 만든다. 지도들이 메모리를 많이 쓰므로 하나 끝나면 지우고 다음으로.
+    for warp in dict.fromkeys(w for w, _, _ in wanted):
+        print(f"   [{warp}] 배치 계산 중...")
+        layout = S.build_layout(calibration, warp, frames=frames, verbose=True)
+
+        # "겹침 영역 어긋남": 블렌딩과 무관하게, 정렬이 얼마나 잘 됐는지만 재는 값. 정답이 없어도 잴 수 있다.
         disagreement, overlap = overlap_disagreement(frames, layout)
-        disagreements[warp] = disagreement
         values = disagreement[overlap]
         metrics.append([warp, f"{values.mean():.2f}", f"{np.percentile(values, 99):.1f}", f"{100 * (values > 20).mean():.2f}"])
         print(f"   정렬 {warp:10s}: 겹침 영역 어긋남 평균 {values.mean():.2f}, 상위 1% {np.percentile(values, 99):.1f}, "
               f"심하게 어긋난 면적 {100 * (values > 20).mean():.2f}%   (밝기 0~255 기준, 작을수록 좋음)")
 
-    if zoom is None:
-        canvas_w = layouts["homography"]["canvas_size"][0]
-        zoom_w = int(canvas_w * 0.16)
-        zoom = choose_zoom(disagreements["homography"], zoom_w, int(zoom_w * 0.75))
-    print(f"   확대 위치 (x, y, w, h) = {zoom}")
+        if warp == "homography" and zoom is None:
+            zoom_w = int(layout["canvas_size"][0] * 0.20)
+            zoom = choose_zoom(disagreement, zoom_w, int(zoom_w * 0.75))
+            print(f"   확대 위치 (x, y, w, h) = {zoom}")
+        if layout["parallax"] is not None:
+            parallax_picture = ps.colorize_parallax(layout["parallax"], layout["canvas_size"])
 
-    panels, crops = [], []
-    for warp, blend, name in ALGORITHMS:
-        layout = layouts[warp]
-        layout["seam_masks"] = None   # 이음새는 방식마다 새로 찾는다
-        start = time.time()
-        panorama = S.stitch_frame(frames, layout, blend)
-        print(f"   {name}: {time.time() - start:.1f}초")
-        panoramas[(warp, blend)] = panorama
-        S.save_image(out_dir / f"panorama_{warp}_{blend}.jpg", panorama)
-        panels.append(add_caption(panel_with_inset(panorama, zoom, 1500), name, 1.0))
-        x, y, w, h = zoom
-        crops.append(add_caption(fit_width(panorama[y:y + h, x:x + w], 760), name.split(") ")[0] + ")", 1.0))
+        for warp_of, blend, name in wanted:
+            if warp_of != warp:
+                continue
+            layout["seam_masks"] = None   # 이음새는 방식마다 새로 찾는다
+            start = time.time()
+            panorama = S.stitch_frame(frames, layout, blend)
+            print(f"   {name}: 합성 {time.time() - start:.1f}초")
+            panoramas[(warp, blend)] = panorama
+            S.save_image(out_dir / f"panorama_{warp}_{blend}.jpg", panorama)
+            if truth is not None:
+                if regions is None:   # 채점 영역은 첫 결과(기본 방식)를 기준으로 한 번만 만들어 모두에게 똑같이 쓴다
+                    truth_image, regions = E.make_regions(truth, layout, panorama)
+                scores.append((name, E.score(panorama, truth_image, regions)))
+        del layout
 
     with open(out_dir / "fig3_alignment_metrics.csv", "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow(["alignment", "overlap_disagreement_mean", "overlap_disagreement_p99", "area_over_20_percent"])
         writer.writerows(metrics)
 
+    if scores:
+        print("   정답 그림과의 비교 (MAE·BAD는 작을수록, PSNR·SSIM은 클수록 좋음)")
+        with open(out_dir / "fig3_scores_vs_truth.csv", "w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.writer(f)
+            writer.writerow(["algorithm", "region", "MAE", "PSNR_dB", "SSIM", "BAD_percent"])
+            for name, by_region in scores:
+                for region, v in by_region.items():
+                    writer.writerow([name, region, f"{v['mae']:.2f}", f"{v['psnr']:.2f}", f"{v['ssim']:.4f}", f"{v['bad']:.2f}"])
+                line = "   ".join(f"{region}: PSNR {v['psnr']:5.2f} SSIM {v['ssim']:.3f} BAD {v['bad']:5.2f}%"
+                                  for region, v in by_region.items())
+                print(f"   {name:36s} {line}")
+
+    # 그림 조립: 칸마다 (파노라마, 확대 창, 이름)
+    reference = panoramas[(ALGORITHMS[0][0], ALGORITHMS[0][1])]
+    cells = [(panoramas[(warp, blend)], zoom, name) for warp, blend, name in ALGORITHMS]
+    if deep is not None:
+        deep_zoom = locate_in_other(reference, deep, zoom)
+        if deep_zoom is None:
+            print("   ※ --deep 그림에서 확대 위치를 찾지 못했습니다. 그 칸은 확대 없이 전체만 보여 줍니다.")
+        cells[2] = (deep, deep_zoom, f"(c) {deep_name}")
+
+    panels, crops = [], []
+    for image, box, name in cells:
+        panels.append(add_caption(panel_with_inset(image, box, 1500) if box else fit_width(image, 1500), name, 1.0))
+        if box:
+            x, y, w, h = box
+            crops.append(add_caption(fit_width(image[y:y + h, x:x + w], 760), name, 0.8))
+    # 칸마다 그림 비율이 다를 수 있으므로(딥러닝 결과 등) 높이를 맞춘 뒤 붙인다
+    height = max(panel.shape[0] for panel in panels)
+    panels = [cv2.copyMakeBorder(panel, 0, height - panel.shape[0], 0, 0, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+              for panel in panels]
+    crop_height = min(crop.shape[0] for crop in crops)
+    crops = [fit_height(crop, crop_height) for crop in crops]
     comparison = stack([stack(panels[:2], True, 24), stack(panels[2:], True, 24)], horizontal=False, gap=24)
     zoom_only = stack(crops, horizontal=True, gap=12)
-    return comparison, zoom_only, panoramas
+    return comparison, zoom_only, panoramas, parallax_picture
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -335,9 +429,12 @@ def main():
     parser.add_argument("folder", help="cam_행_열.* 파일 9개가 있는 폴더")
     parser.add_argument("--video", help="동영상 9개가 있는 폴더 (주면 원본 vs 스티칭 비교 동영상도 만든다)")
     parser.add_argument("--out", default="output/figures", help="출력 폴더")
-    parser.add_argument("--warp", default="homography", choices=["homography", "apap"], help="결과물 1의 정렬 방식")
+    parser.add_argument("--warp", default="sweep", choices=["homography", "apap", "sweep"],
+                        help="결과물 1의 정렬 방식 (sweep = 우리 방식)")
     parser.add_argument("--blend", default="seam", choices=["feather", "seam", "none"], help="결과물 1의 블렌딩 방식")
     parser.add_argument("--zoom", help="결과물 3의 확대 위치 'x,y,w,h' (생략하면 자동)")
+    parser.add_argument("--deep", help="다른 프로그램(딥러닝 등)으로 만든 스티칭 결과 그림. 결과물 3의 (c) 자리에 넣는다")
+    parser.add_argument("--deep-name", default="UDIS++ (deep learning)", help="--deep 그림에 붙일 이름")
     parser.add_argument("-c", "--calibration", default="calibration.json", help="캘리브레이션 저장 경로")
     args = parser.parse_args()
 
@@ -345,6 +442,12 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     frames = [S.read_first_frame(p) for p in S.find_camera_files(args.folder)]
     zoom = tuple(int(v) for v in args.zoom.split(",")) if args.zoom else None
+    truth = E.find_truth(args.folder)   # 가짜 데이터면 정답이 있고, 실제 촬영본이면 None
+    deep = None
+    if args.deep:
+        deep = cv2.imdecode(np.fromfile(args.deep, np.uint8), cv2.IMREAD_COLOR)
+        if deep is None:
+            raise SystemExit(f"--deep 그림을 읽을 수 없습니다: {args.deep}")
 
     # 캘리브레이션 (SIFT 기준). 결과는 파일로도 저장해서 stitch.py image/video 가 그대로 쓸 수 있게 한다.
     print("[캘리브레이션]")
@@ -355,20 +458,24 @@ def main():
     S.save_image(out_dir / "fig2_feature_matching.png", figure2(frames, out_dir))
 
     print("\n[결과물 3] 알고리즘별 중첩 영역 확대 비교")
-    comparison, zoom_only, panoramas = figure3(frames, calibration, zoom, out_dir)
+    comparison, zoom_only, panoramas, parallax_picture = figure3(frames, calibration, zoom, out_dir, truth, deep, args.deep_name)
     S.save_image(out_dir / "fig3_algorithm_comparison.png", comparison)
     S.save_image(out_dir / "fig3_zoom_only.png", zoom_only)
+    if parallax_picture is not None:
+        S.save_image(out_dir / "fig3_parallax_map.png", parallax_picture)
 
     print("\n[결과물 1] 원본 영상 vs 스티칭된 영상")
-    method_name = f"{args.warp} + {args.blend}"
-    layout = S.build_layout(calibration, args.warp)
+    method_name = "Ours: rig-aware plane sweep + seam" if (args.warp, args.blend) == ("sweep", "seam") else f"{args.warp} + {args.blend}"
     panorama = panoramas.get((args.warp, args.blend))
     if panorama is None:   # 결과물 3에서 만들지 않은 조합이면 여기서 만든다
-        panorama = S.stitch_frame(frames, layout, args.blend)
+        panorama = S.stitch_frame(frames, S.build_layout(calibration, args.warp, frames=frames), args.blend)
     S.save_image(out_dir / "fig1_stitched.png", panorama)
     S.save_image(out_dir / "fig1_input_vs_stitched.png", figure1_image(frames, panorama, method_name))
     if args.video:
-        layout["seam_masks"] = None
+        # 동영상은 그 동영상의 첫 프레임으로 배치를 다시 만든다 (우리 방식의 시차 지도는 장면에 따라 달라지므로)
+        first_frames = [S.read_first_frame(p) for p in S.find_camera_files(args.video)]
+        S.check_frame_size(first_frames[0], calibration)
+        layout = S.build_layout(calibration, args.warp, frames=first_frames, verbose=True)
         count = figure1_video(args.video, layout, args.blend, out_dir / "fig1_input_vs_stitched.mp4")
         print(f"   비교 동영상 {count} 프레임")
 
