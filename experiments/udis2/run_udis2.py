@@ -65,6 +65,10 @@ if os.environ.get('UDIS_DEVICE') == 'cpu':
     torch.nn.Module.cuda = lambda self, *a, **k: self
     torch.load = functools.partial(torch.load, map_location='cpu')
     torch.set_num_threads(int(os.environ.get('UDIS_THREADS', '8')))
+    # 아주 작은 수(비정규 부동소수점, 1e-38 미만)를 0 으로 처리한다. 실제 사진처럼 평평한 면이 넓으면 역전파에서 이런 수가 많이 생기고,
+    # CPU 는 그 계산이 수십 배 느리다(GPU 는 원래 0 으로 처리). 결과는 사실상 같다.
+    if os.environ.get('UDIS_FLUSH_DENORMAL', '1') == '1':
+        print(f'[STAGE] flush_denormal={torch.set_flush_denormal(True)}', flush=True)
     print(f'[STAGE] device=cpu threads={torch.get_num_threads()}', flush=True)
 _step = torch.optim.Adam.step
 _t0 = time.time()

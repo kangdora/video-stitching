@@ -1,0 +1,26 @@
+[STAGE] device=cpu threads=16
+<==================== setting arguments ===================>
+
+Namespace(gpu='0', max_iter=50, path='C:/Users/jungy/dev/video-stitching/experiments/udis2/results/B1_1-1_1-2_s0.5_cpu/', img1_name='input1.png', img2_name='input2.png', save_every=5)
+load model from C:\Users\jungy\dev\video-stitching\third_party\UDIS2\Warp\model\epoch100_model.pth!
+##################start iteration#######################
+[STEP] t=42.4
+Training: Iteration[001/050] Total Loss: 0.0687 lr=0.00000476
+test_other.py:123: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\torch\csrc\autograd\generated\python_variable_methods.cpp:821.)
+  f.write('{},{:.6f}\n'.format(current_iter, float(total_loss)))
+tensor(2071.3611)
+tensor(1075.8689)
+[ WARN:0@46.359] global loadsave.cpp:1108 imwrite_ Unsupported depth image for selected encoder is fallbacked to CV_8U.
+[STEP] t=89.4
+Training: Iteration[002/050] Total Loss: 0.0660 lr=0.00000461
+[STEP] t=135.9
+Training: Iteration[003/050] Total Loss: 0.0635 lr=0.00000447
+[STEP] t=176.9
+Training: Iteration[004/050] Total Loss: 0.0627 lr=0.00000434
+[STEP] t=215.1
+Training: Iteration[005/050] Total Loss: 0.0630 lr=0.00000421
+tensor(2061.0613)
+tensor(1091.2924)
+[STEP] t=258.3
+Training: Iteration[006/050] Total Loss: 0.0605 lr=0.00000408
