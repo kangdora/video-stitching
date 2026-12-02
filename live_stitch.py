@@ -55,7 +55,7 @@ import numpy as np
 
 import stitch as S
 from capture_hikrobot import check, close_camera, import_sdk, list_devices, load_profile, open_camera
-from fast_stitch import FastStitcher, side_by_side
+from fast_stitch import SEAM_SOFTEN, FastStitcher, side_by_side
 from live_view import arrange, put_text
 
 GPU_TEMP_LIMIT = 88      # 이 PC는 GPU 냉각이 약하다(종료 온도 약 92°C). CPU와 방열을 같이 쓰므로 GPU 온도로 과열을 감시한다
@@ -162,7 +162,7 @@ def make_stitcher(calibration, reference_frames, frame_width, args):
     layout = S.build_layout(calibration, args.warp, frames=reference_frames, verbose=False)
     input_scale = frame_width / calibration["image_size"][0]     # 실시간 프레임이 캘리브레이션 해상도의 몇 배인가
     stitcher = FastStitcher(layout, reference_frames, args.blend, args.width, input_scale, "cpu",
-                            equalize=not getattr(args, "no_equalize", False))
+                            equalize=not getattr(args, "no_equalize", False), soften=args.soften)
     print(f"   준비 {time.time() - start:.1f}초, 출력 {stitcher.size[0]}x{stitcher.size[1]}, input_scale {input_scale:.3f}", flush=True)
     return stitcher
 
@@ -194,6 +194,8 @@ def main():
     parser.add_argument("--blend", default="feather", choices=["seam", "feather"],
                         help="feather(기본) = 겹친 곳 전체를 가중 평균 → 카메라 사이 밝기 단차가 안 보인다(2026-12-03 녹화 021834). "
                              "seam = 이음새 근처만 섞어 조금 빠르지만 살색 같은 중간 밝기에서 네모난 단차가 보인다")
+    parser.add_argument("--soften", type=float, default=SEAM_SOFTEN,
+                        help="--blend seam 일 때 이음새 경계를 섞는 폭(출력 픽셀 σ, 기본 4). 크게 하면 seam 과 feather 의 중간")
     parser.add_argument("--width", type=int, default=1280, help="출력(화면) 가로 픽셀 수")
     parser.add_argument("--binning", type=int, default=2, choices=[1, 2], help="카메라 비닝 (2 = 가로세로 절반 크기로 받기)")
     parser.add_argument("--exposure-us", type=float, default=18000.0,
