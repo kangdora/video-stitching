@@ -57,7 +57,8 @@ import numpy as np
 
 import stitch as S
 
-SEAM_SOFTEN = 1.5   # 이음새 경계를 부드럽게 하는 폭 (출력 픽셀 단위의 가우시안 σ)
+SEAM_SOFTEN = 4.0   # 이음새 경계를 부드럽게 하는 폭 (출력 픽셀 단위의 가우시안 σ)
+TONE_LIMIT = (0.7, 1.4)   # 밝기 맞추기에서 허용하는 배율의 범위 (이보다 크게 다르면 밝기 문제가 아니라 내용이 다른 것이다)
 FIXED_ONE = 1024    # CPU 경로에서 계수 1.0 을 나타내는 정수 (고정소수점의 단위)
 
 
@@ -65,7 +66,7 @@ class FastStitcher:
     """배치(layout)를 화면 크기로 줄여 두고, 프레임마다 "가져오기 + 더하기"만 하는 합성기."""
 
     def __init__(self, layout: dict, reference_frames: list[np.ndarray], blend: str = "seam",
-                 width: int = 1920, input_scale: float = 1.0, device: str = "cpu"):
+                 width: int = 1920, input_scale: float = 1.0, device: str = "cpu", equalize: bool = True):
         """
         layout           : stitch.build_layout() 의 결과 (정렬 방식은 무엇이든 된다)
         reference_frames : 기준 프레임 9장. 이음새(카메라별 담당 구역)를 찾는 데 한 번 쓴다
@@ -74,6 +75,7 @@ class FastStitcher:
         input_scale      : stitch() 에 넣을 프레임이 캘리브레이션 때 해상도의 몇 배인가.
                            카메라에서 절반 크기로 받아 오면 0.5 를 준다 (그만큼 전송·변환이 빨라진다)
         device           : "cpu" 또는 "cuda" (GPU. PyTorch 가 설치되어 있어야 한다)
+        equalize         : 기준 프레임으로 카메라들의 밝기·색을 서로 맞춘다 (_equalize 설명 참고)
         """
         canvas_w, canvas_h = layout["canvas_size"]
         scale = min(1.0, width / canvas_w)                       # 캔버스 → 출력의 축소 비율
@@ -131,24 +133,33 @@ class FastStitcher:
                 weight = weight + 1e-4 * shrink(cam["weight"]) * valid
             total[y0:y1, x0:x1] += weight
             self.cams.append({"box": (x0, y0, x1, y1), "map_x": map_x, "map_y": map_y, "weight": weight,
+                              "feather": shrink(cam["weight"]) * valid,   # 가장자리에서 먼 정도 (밝기 맞추기에서 쓴다)
                               "flat": shrink(cam["flat"], cv2.BORDER_REPLICATE), "gain": np.asarray(cam["gain"], np.float32)})
 
+        # (2-2) 카메라들의 밝기·색을 서로 맞추는 지도 (카메라마다 [h, w, 3], 없으면 1)
+        if equalize:
+            self._equalize(reference_frames)
+
         # (3) 프레임마다 곱할 계수를 미리 하나로 합쳐 둔다:
-        #     계수 = (몫 ÷ 몫의 합) × 비네팅 보정 × 카메라별 색 배율      → [h, w, 3]
+        #     계수 = (몫 ÷ 몫의 합) × 비네팅 보정 × 카메라별 색 배율 × 밝기 맞춤 지도      → [h, w, 3]
         #     이렇게 해 두면 프레임마다 할 일이 "가져온 픽셀 × 계수"를 더하는 것 하나로 끝난다.
         for cam in self.cams:
             x0, y0, x1, y1 = cam["box"]
             share = cam["weight"] / np.maximum(total[y0:y1, x0:x1], 1e-6)
             # 이 카메라의 몫이 0이 아닌 부분만 남긴다. 이음새 방식에서는 카메라마다 자기 담당 구역만 쓰이는데,
             # ROI는 그보다 훨씬 넓어서(이웃과 겹치는 부분 전부) 그대로 두면 쓰이지도 않을 픽셀을 가져오느라 시간을 쓴다.
-            rows, cols = np.flatnonzero(share.max(axis=1) > 0), np.flatnonzero(share.max(axis=0) > 0)
+            # ("0이 아닌"의 기준을 0.001로 둔다. 구멍 방지용으로 깔아 둔 아주 작은 몫은 담당 카메라가 있는 곳에서는
+            #  0.0001 수준이라 여기에 걸리지 않고, 아무도 맡지 않은 곳에서는 나눗셈 뒤에 큰 값이 되어 남는다.)
+            rows, cols = np.flatnonzero(share.max(axis=1) > 1e-3), np.flatnonzero(share.max(axis=0) > 1e-3)
             if rows.size == 0:      # 이 카메라가 맡은 곳이 하나도 없다 (다른 카메라들이 전부 덮음)
                 rows = cols = np.array([0])
             r0, r1, c0, c1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
             share, cam["flat"] = share[r0:r1, c0:c1], cam["flat"][r0:r1, c0:c1]
             cam["map_x"], cam["map_y"] = cam["map_x"][r0:r1, c0:c1], cam["map_y"][r0:r1, c0:c1]
             cam["box"] = (x0 + c0, y0 + r0, x0 + c1, y0 + r1)
-            cam["coef"] = np.ascontiguousarray((share * cam["flat"])[..., None] * cam["gain"].reshape(1, 1, 3), np.float32)
+            tone = cam.pop("tone", None)
+            tone = 1.0 if tone is None else tone[r0:r1, c0:c1]
+            cam["coef"] = np.ascontiguousarray((share * cam["flat"])[..., None] * cam["gain"].reshape(1, 1, 3) * tone, np.float32)
             # 지도 좌표를 입력 프레임의 크기에 맞춘다 (절반 크기로 받으면 좌표도 절반)
             cam["map_x"] = (cam["map_x"] + 0.5) * input_scale - 0.5
             cam["map_y"] = (cam["map_y"] + 0.5) * input_scale - 0.5
@@ -164,6 +175,47 @@ class FastStitcher:
             self.torch = torch
             if device.startswith("cuda") and not torch.cuda.is_available():
                 raise SystemExit("--device cuda 를 줬지만 이 PyTorch 는 GPU를 쓸 수 없습니다. (torch.cuda.is_available() = False)")
+
+    def _equalize(self, reference_frames: list[np.ndarray]):
+        """기준 프레임을 보고, 카메라마다 "밝기·색을 얼마나 곱해 주면 이웃과 같아지는가"를 위치별로 구해 둔다.
+
+        왜 필요한가:
+            캘리브레이션의 밝기 보정은 카메라당 배율 하나와 9대 공통의 비네팅 곡선뿐이다.
+            실제 영상에서는 그것으로 설명되지 않는 차이가 남는다. 광택 있는 면은 보는 각도에 따라 밝기가 다르고,
+            조리개 링도 카메라마다 조금씩 다르게 돌아가 있다. 이음새를 좁게 섞는 이 합성기에서는 그 차이가
+            흰 면 위에 사각형 모양의 밝기 얼룩으로 보인다. (실제 카메라의 실시간 화면에서 확인된 문제다.)
+
+        방법:
+            1. 기준 프레임 9장을 지금의 보정대로 펴서, 가장자리에서 먼 정도를 가중치로 평균한 "합의된 그림"을 만든다.
+            2. 카메라마다 자기 그림과 합의된 그림을 각각 아주 넓게 흐리게 해서(무늬는 사라지고 밝기의 큰 흐름만 남는다)
+               그 비율을 구한다. 이것이 "이 카메라의 이 위치에 곱해 줄 배율"이다.
+            겹치는 곳에서는 모든 카메라가 같은 합의된 그림을 따라가게 되므로 밝기가 서로 같아진다.
+
+        한계: 조명이 기준 프레임을 찍을 때와 같다는 전제다. 조명이 바뀌면 기준 프레임을 다시 찍어 준비를 다시 해야 한다.
+              기준 프레임에 없던 물체가 화면에 들어와도 배율은 그대로이므로 그 물체의 밝기 차이는 맞춰지지 않는다.
+        """
+        height, width = self.size[1], self.size[0]
+        kernel = max(31, (width // 16) | 1)                    # "아주 넓게"의 크기: 출력 가로의 1/16 (홀수)
+        color_sum = np.zeros((height, width, 3), np.float32)
+        weight_sum = np.zeros((height, width), np.float32)
+        warped = []
+        for frame, cam in zip(reference_frames, self.cams):
+            x0, y0, x1, y1 = cam["box"]
+            image = cv2.remap(frame, cam["map_x"], cam["map_y"], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT).astype(np.float32)
+            image *= cam["flat"][..., None] * cam["gain"].reshape(1, 1, 3)
+            warped.append(image)
+            color_sum[y0:y1, x0:x1] += image * cam["feather"][..., None]
+            weight_sum[y0:y1, x0:x1] += cam["feather"]
+        consensus = color_sum / np.maximum(weight_sum, 1e-6)[..., None]      # 1. 합의된 그림
+
+        for image, cam in zip(warped, self.cams):
+            x0, y0, x1, y1 = cam["box"]
+            inside = (cam["feather"] > 0).astype(np.float32)[..., None]      # 이 카메라의 영상이 있는 곳
+            # 넓게 흐리기. 영상이 있는 픽셀만 평균에 넣으려고 "합 ÷ 개수" 꼴로 계산한다.
+            count = np.maximum(cv2.blur(inside, (kernel, kernel)), 1e-3)[..., None]
+            mine = cv2.blur(image * inside, (kernel, kernel)) / count
+            target = cv2.blur(consensus[y0:y1, x0:x1] * inside, (kernel, kernel)) / count
+            cam["tone"] = np.clip((target + 1.0) / (mine + 1.0), *TONE_LIMIT).astype(np.float32)   # 2. 배율
 
     # ───────────── CPU 경로 (OpenCV) ─────────────
 
@@ -268,6 +320,7 @@ def main():
                         help="합성에 넣기 전에 프레임을 이 비율로 줄인다 (기본 0.5). 출력이 화면 크기라 원본 전체가 필요 없고, "
                              "미리 줄여 두면 더 빠르고 계단 현상도 줄어든다. 카메라에서 절반 크기로 받는 상황을 흉내 낸 것이기도 하다")
     parser.add_argument("--show", action="store_true", help="합성하면서 창에 띄운다 (q 로 종료)")
+    parser.add_argument("--no-equalize", action="store_true", help="기준 프레임으로 카메라들의 밝기를 서로 맞추는 보정을 끈다")
     parser.add_argument("--compare", action="store_true",
                         help="원본 9개(3x3)와 스티칭 결과를 좌우로 나란히 보여 준다/저장한다 (결과물 1의 화면)")
     args = parser.parse_args()
@@ -280,7 +333,8 @@ def main():
     print("[준비] 배치와 지도 계산 (한 번만)")
     start = time.time()
     layout = S.build_layout(calibration, args.warp, frames=first_frames, verbose=True)
-    stitcher = FastStitcher(layout, first_frames, args.blend, args.width, args.input_scale, args.device)
+    stitcher = FastStitcher(layout, first_frames, args.blend, args.width, args.input_scale, args.device,
+                            equalize=not args.no_equalize)
 
     def prepare(frame):   # 입력 줄이기. INTER_AREA = 여러 픽셀의 평균으로 줄이는 방식 (줄일 때 가장 깨끗하다)
         if args.input_scale == 1.0:
