@@ -56,3 +56,4 @@ GPU는 이 PC의 냉각 문제로 쓰지 않았다.
 - `--blend feather`: 겹친 곳 전체를 거리 가중 평균. 021606(seam)에서 보이던 팔의 네모난 밝기 단차가 사라지고 팔이 고르게 보인다(`seam_vs_feather.jpg`)
 - 대가: 손이 정렬 평면에서 조금 앞에 있으면 두 영상이 반투명하게 겹쳐 팔 윤곽에 옅은 테두리가 생긴다. 합성이 조금 느려 9.1fps(seam 11.2fps)
 - 판처럼 정렬 평면 위에 있는 것만 보일 때는 seam 과 feather 모두 깨끗하다
+- 사용자 판단: feather 쪽이 낫다 → `live_stitch.py` 기본값을 `--blend feather`, `--exposure-us 18000` 으로 바꿨다

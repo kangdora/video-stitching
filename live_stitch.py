@@ -191,10 +191,14 @@ def main():
                         help="-c 의 캘리브레이션이 다른 장면(평면 세트)으로 만든 것일 때: --reference 장면에 맞춰 시차 범위 등만 다시 구한다"
                              " (sweep/apap 에서 필요. 호모그래피는 그대로)")
     parser.add_argument("--warp", default="homography", choices=["homography", "apap", "sweep"])
-    parser.add_argument("--blend", default="seam", choices=["seam", "feather"])
+    parser.add_argument("--blend", default="feather", choices=["seam", "feather"],
+                        help="feather(기본) = 겹친 곳 전체를 가중 평균 → 카메라 사이 밝기 단차가 안 보인다(2026-12-03 녹화 021834). "
+                             "seam = 이음새 근처만 섞어 조금 빠르지만 살색 같은 중간 밝기에서 네모난 단차가 보인다")
     parser.add_argument("--width", type=int, default=1280, help="출력(화면) 가로 픽셀 수")
     parser.add_argument("--binning", type=int, default=2, choices=[1, 2], help="카메라 비닝 (2 = 가로세로 절반 크기로 받기)")
-    parser.add_argument("--exposure-us", type=float, default=35000.0, help="노출 시간(마이크로초). 9대에 똑같이")
+    parser.add_argument("--exposure-us", type=float, default=18000.0,
+                        help="노출 시간(마이크로초). 9대에 똑같이. 2x2 비닝은 4화소를 더하므로 원본 해상도 노출(72ms)의 1/4 인 18ms. "
+                             "35ms 면 흰 판이 255 에서 잘려 얼룩이 생긴다")
     parser.add_argument("--gain-db", type=float, default=0.0)
     parser.add_argument("--timeout-ms", type=int, default=3000)
     parser.add_argument("--duration", type=float, default=0, help="이 시간(초)이 지나면 자동으로 끝낸다 (0 = 키로 끝낼 때까지)")
