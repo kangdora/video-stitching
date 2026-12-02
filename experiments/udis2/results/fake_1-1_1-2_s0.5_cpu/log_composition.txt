@@ -1,0 +1,7 @@
+[STAGE] device=cpu threads=8
+<==================== Loading data ===================>
+
+Namespace(gpu='0', path='C:/Users/jungy/dev/video-stitching/experiments/udis2/results/fake_1-1_1-2_s0.5_cpu/')
+load model from C:\Users\jungy\dev\video-stitching\third_party\UDIS2\Composition\model\epoch050_model.pth!
+[ WARN:0@6.604] global loadsave.cpp:1108 imwrite_ Unsupported depth image for selected encoder is fallbacked to CV_8U.
+[STAGE] seconds=6.8 peak_gpu_GiB=0.00
