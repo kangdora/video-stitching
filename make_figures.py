@@ -240,6 +240,10 @@ def overlap_disagreement(frames: list[np.ndarray], layout: dict) -> tuple[np.nda
     정렬이 어긋난 곳(시차 등)에서는 카메라마다 다른 것을 내놓으므로 밝기가 제각각이다.
     → 픽셀마다 카메라들 밝기의 표준편차를 구하면 "어긋남 지도"가 된다. 값이 큰 곳 = 이중상이 생길 곳.
 
+    밝기 그 자체가 아니라 "주변 평균을 뺀 무늬"를 비교한다. 실제 렌즈는 가장자리가 어둡게 찍혀서(비네팅)
+    정렬이 완벽해도 카메라마다 밝기가 조금씩 다른데, 그 차이까지 어긋남으로 세면 정렬의 좋고 나쁨이 묻혀 버린다.
+    무늬(가장자리, 글자)의 위치가 어긋났는지만 보려는 것이다.
+
     표준편차는 (제곱의 평균) − (평균의 제곱)의 제곱근이므로, 캔버스에 합·제곱합·개수 세 장을 쌓으면 구할 수 있다.
 
     반환: (어긋남 지도 [h, w], 두 대 이상이 보는 영역인지 여부 [h, w])
@@ -248,9 +252,13 @@ def overlap_disagreement(frames: list[np.ndarray], layout: dict) -> tuple[np.nda
     total = np.zeros((canvas_h, canvas_w), np.float32)      # 밝기의 합
     total_sq = np.zeros((canvas_h, canvas_w), np.float32)   # 밝기 제곱의 합
     count = np.zeros((canvas_h, canvas_w), np.float32)      # 그 픽셀을 보는 카메라 수
+    window = max(15, int(canvas_w * 0.012) | 1)             # "주변"의 크기: 캔버스 가로의 1.2% (홀수)
     for image, cam in zip(S.warp_all(frames, layout), layout["cameras"]):
-        gray = image.mean(axis=2)
         seen = (cam["weight"] > 0.02).astype(np.float32)    # 영상 맨 가장자리는 제외
+        gray = image.mean(axis=2)
+        # 주변 평균 빼기: 영상이 있는 픽셀만 평균에 넣으려고 "합 ÷ 개수" 꼴로 계산한다
+        size = (window, window)
+        gray = gray - cv2.blur(gray * seen, size) / np.maximum(cv2.blur(seen, size), 1e-3)
         ys = slice(cam["y"], cam["y"] + cam["h"])
         xs = slice(cam["x"], cam["x"] + cam["w"])
         total[ys, xs] += gray * seen

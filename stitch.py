@@ -213,6 +213,11 @@ def detect_features(image: np.ndarray, method: str = "sift"):
     반환: (점 좌표 배열 [N, 2] (x, y), 지문 배열 [N, D])
     """
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)   # 특징점은 밝기 무늬만 보므로 흑백으로
+    # 대비 보정 (CLAHE: Contrast Limited Adaptive Histogram Equalization)
+    #   영상을 8x8 구역으로 나누고 구역마다 밝기 분포를 넓게 펴 준다. 어둡거나 흐릿해서 무늬가 약한 곳도
+    #   모서리가 또렷해져 특징점이 잡힌다. 실제 카메라 영상에서 이것이 없으면 겹침이 좁은 쌍이 실패했다.
+    #   (clipLimit 은 대비를 얼마나 세게 올릴지의 한계. 너무 크면 노이즈까지 무늬처럼 보인다.)
+    gray = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
     if method == "sift":
         detector = cv2.SIFT_create(nfeatures=MAX_FEATURES)
     elif method == "orb":
@@ -713,64 +718,113 @@ def compute_local_warps(homographies: list[np.ndarray], tracks: list[dict],
 
 # ───────────── ⑤ 밝기/색 보정 ─────────────
 
-def estimate_gains(images: list[np.ndarray], pair_results: dict) -> np.ndarray:
-    """카메라마다 곱해 줄 밝기 배율(gain)을 구한다. B, G, R 채널별로 따로 → [9, 3] 배열.
+def vignette_profile(width: int, height: int, coeffs) -> np.ndarray:
+    """비네팅 지도를 만든다: 영상의 각 픽셀이 중심에 비해 몇 배로 어둡게 찍히는가 (중심 1, 가장자리로 갈수록 작아진다).
 
-    원리: 겹치는 영역에서는 두 카메라가 "같은 것"을 찍었으므로 밝기가 같아야 한다.
-          카메라 i의 겹침 영역 평균 밝기를 m_ij, 카메라 j 쪽을 m_ji 라고 하면
+        V(ρ) = exp( a·ρ² + b·ρ⁴ )        ρ = 중심에서의 거리 ÷ 모서리까지의 거리  (중심 0, 모서리 1)
 
-              g_i · m_ij  =  g_j · m_ji          (보정 후에는 서로 같아져야 한다)
-
-          이 식이 이웃 쌍마다(12개) 하나씩 나오고, 구할 값은 g_0 … g_8 (9개)이다.
-          식이 더 많으므로 "모든 식을 최대한 비슷하게 만족하는 값"을 최소제곱법으로 구한다.
-
-    함정: g가 전부 0이면 위 식이 모두 성립해 버린다(0 = 0). 또 전부 2배 해도 성립한다.
-          즉 위 식만으로는 "전체 밝기 수준"이 정해지지 않는다.
-          그래서 "가능하면 g는 1 근처에 있어라"라는 약한 조건(g_k = 1)을 식에 추가한다.
-
-    밝기는 어디서 재나: ③에서 얻은 inlier 점들의 위치. 그 점들은 두 영상에서 같은 지점임이
-          확인된 곳이라 겹침 영역을 따로 계산할 필요가 없다. 한 픽셀만 보면 노이즈에 흔들리니
-          주변 31x31 픽셀의 평균을 쓴다.
-
-    ※ 여기서는 캘리브레이션 때 한 번 구한 값을 계속 쓴다. 카메라 노출을 수동으로 고정했을 때 맞는 방식이다.
-       (HIKROBOT 카메라는 노출·게인·화이트밸런스를 자동/수동으로 설정할 수 있다. 9대를 같은 수동 값으로
-        맞춰 두는 것이 가장 좋다.) 자동 노출이라 프레임마다 밝기가 변한다면 이 계산을 프레임마다 다시 해야 한다.
+    렌즈의 밝기 감쇠는 중심에서의 거리에만 좌우되고 매끄럽게 변하므로, ρ²과 ρ⁴ 두 항이면 충분히 표현된다.
+    exp 꼴로 쓰는 이유는 로그를 취하면 a, b에 대한 1차식이 되어 최소제곱법으로 바로 풀리기 때문이다.
     """
+    ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
+    rho2 = ((xs - width / 2) ** 2 + (ys - height / 2) ** 2) / ((width / 2) ** 2 + (height / 2) ** 2)
+    return np.exp(coeffs[0] * rho2 + coeffs[1] * rho2 * rho2).astype(np.float32)
+
+
+def estimate_gains(images: list[np.ndarray], pair_results: dict):
+    """카메라마다 곱해 줄 밝기 배율(gain)과, 9대 공통의 비네팅(가장자리 어두워짐)을 구한다.
+
+    원리: 겹치는 영역에서는 두 카메라가 "같은 것"을 찍었으므로 보정 후의 밝기가 같아야 한다.
+          카메라 k가 찍은 밝기 I 는 실제 밝기에 두 가지가 곱해진 것이다:
+              I  =  실제 밝기 × V(ρ) ÷ g_k
+                    V(ρ) : 비네팅. 영상 안의 위치(중심에서의 거리 ρ)에 따라 정해진다. 9대가 같은 렌즈이므로 공통.
+                    g_k  : 이 카메라에 곱해 줘야 할 배율 (카메라마다 노출·조리개가 조금씩 달라서 생기는 차이)
+          같은 지점을 카메라 i는 ρ_i 위치에서, 카메라 j는 ρ_j 위치에서 찍었다면
+
+              log I_i − log I_j  =  (log g_j − log g_i)  +  a·(ρ_i² − ρ_j²)  +  b·(ρ_i⁴ − ρ_j⁴)
+
+          구할 값은 log g_0 … log g_8 과 a, b 로 모두 11개이고, 식은 같은 지점 하나당 하나씩(수천 개) 나온다.
+          → 최소제곱법으로 푼다.
+
+    왜 비네팅을 구할 수 있나: 이웃 카메라는 같은 지점을 "한쪽은 가장자리로, 다른 쪽은 안쪽으로" 찍는다.
+          그 밝기 차이가 ρ에 따라 규칙적으로 변하는 것을 보고 감쇠 곡선을 알아내는 것이다.
+          (9대의 제원이 같다는 리그의 조건을 이용한 것이다. 카메라마다 렌즈가 다르면 이 방법은 맞지 않는다.)
+
+    함정: g가 전부 2배가 되어도 위 식은 그대로 성립한다. 즉 "전체 밝기 수준"은 정해지지 않는다.
+          그래서 "가능하면 g는 1 근처에 있어라"라는 약한 조건을 식에 추가한다.
+
+    밝기는 어디서 재나: ③에서 얻은 inlier 점들의 위치. 그 점들은 두 영상에서 같은 지점임이 확인된 곳이다.
+          한 픽셀만 보면 노이즈에 흔들리니 주변 31x31 픽셀의 평균을 쓴다.
+
+    순서: (1) 세 채널을 평균한 "밝기"로 비네팅 a, b 를 구하고
+          (2) 비네팅을 나눠 없앤 값으로 채널별(B, G, R) 배율을 구한다 → 카메라별 색 차이까지 맞춘다.
+
+    ※ 캘리브레이션 때 한 번 구한 값을 계속 쓴다. 카메라 노출을 수동으로 고정했을 때 맞는 방식이다.
+
+    반환: (gains [9, 3] — 카메라별 (B, G, R) 배율,  vignette [2] — (a, b))
+    """
+    height, width = images[0].shape[:2]
     # 영상마다 "주변 평균 밝기" 영상을 미리 만들어 둔다 (blur = 주변 픽셀 평균)
     blurred = [cv2.blur(img, (GAIN_PATCH, GAIN_PATCH)).astype(np.float32) for img in images]
 
-    def mean_at(cam: int, points: np.ndarray) -> np.ndarray:
-        """카메라 cam 영상에서 주어진 점들 위치의 평균 색 (B, G, R)"""
-        h, w = blurred[cam].shape[:2]
-        xs = np.clip(np.round(points[:, 0]).astype(int), 0, w - 1)
-        ys = np.clip(np.round(points[:, 1]).astype(int), 0, h - 1)
-        return blurred[cam][ys, xs].mean(axis=0)
+    def sample(cam: int, points: np.ndarray):
+        """카메라 cam 영상에서 주어진 점들의 (평균 색 [N, 3], ρ² [N])"""
+        xs = np.clip(np.round(points[:, 0]).astype(int), 0, width - 1)
+        ys = np.clip(np.round(points[:, 1]).astype(int), 0, height - 1)
+        rho2 = ((xs - width / 2) ** 2 + (ys - height / 2) ** 2) / ((width / 2) ** 2 + (height / 2) ** 2)
+        return blurred[cam][ys, xs], rho2
 
+    samples = {pair: sample(pair[0], r["points_i"]) + sample(pair[1], r["points_j"]) for pair, r in pair_results.items()}
+
+    # (1) 비네팅: 미지수 순서 = [log g_0 … log g_8, a, b]
+    rows, targets = [], []
+    for (i, j), (color_i, rho_i, color_j, rho_j) in samples.items():
+        light_i, light_j = color_i.mean(axis=1), color_j.mean(axis=1)
+        ok = (light_i > 10) & (light_i < 245) & (light_j > 10) & (light_j < 245)   # 너무 어둡거나 하얗게 날아간 점은 제외
+        A = np.zeros((int(ok.sum()), NUM_CAMS + 2))
+        A[:, i], A[:, j] = -1, 1                               # (log g_j − log g_i)
+        A[:, NUM_CAMS] = rho_i[ok] - rho_j[ok]                 # a 에 곱해지는 값 (ρ² 의 차이)
+        A[:, NUM_CAMS + 1] = rho_i[ok] ** 2 - rho_j[ok] ** 2   # b 에 곱해지는 값 (ρ⁴ 의 차이)
+        rows.append(A)
+        targets.append(np.log(light_i[ok]) - np.log(light_j[ok]))
+    prior = np.hstack([np.eye(NUM_CAMS), np.zeros((NUM_CAMS, 2))])    # 식: log g_k = 0  (g는 1 근처)
+    A, b = np.vstack(rows + [prior]), np.concatenate(targets + [np.zeros(NUM_CAMS)])
+    solution, *_ = np.linalg.lstsq(A, b, rcond=None)
+    # 튀는 점(시차 때문에 서로 다른 것을 본 점, 반사 등)을 빼고 한 번 더 푼다
+    error = np.abs(A @ solution - b)
+    keep = error < 3 * np.median(error) + 1e-6
+    keep[-NUM_CAMS:] = True
+    solution, *_ = np.linalg.lstsq(A[keep], b[keep], rcond=None)
+    vignette = solution[NUM_CAMS:]
+    # 모서리 밝기가 중심의 30% 미만이거나 120% 초과로 나오면 추정이 틀린 것으로 보고 보정하지 않는다
+    if not 0.3 < np.exp(vignette.sum()) < 1.2:
+        vignette = np.zeros(2)
+
+    def falloff(rho2):
+        return np.exp(vignette[0] * rho2 + vignette[1] * rho2 * rho2)
+
+    # (2) 채널별 배율: 비네팅을 나눠 없앤 밝기로, 이웃 쌍마다 "g_i·m_ij = g_j·m_ji" 식을 하나씩 세운다
     PRIOR_WEIGHT = 0.1   # "g는 1 근처" 조건의 세기. 작게 둬서 쌍 사이의 일치가 우선되게 한다
-
     gains = np.ones((NUM_CAMS, 3), np.float32)
     for ch in range(3):   # B, G, R 각각 독립적으로 푼다
-        rows, targets = [], []   # 연립방정식  A · g = b  의 A(행들)와 b(목표값들)
-
-        for (i, j), result in pair_results.items():
-            m_ij = mean_at(i, result["points_i"])[ch]
-            m_ji = mean_at(j, result["points_j"])[ch]
+        rows, targets = [], []
+        for (i, j), (color_i, rho_i, color_j, rho_j) in samples.items():
+            m_ij = (color_i[:, ch] / falloff(rho_i)).mean()   # 카메라 i가 본 겹침 영역의 평균 밝기 (비네팅 제거 후)
+            m_ji = (color_j[:, ch] / falloff(rho_j)).mean()
             scale = (m_ij + m_ji) / 2 + 1e-6   # 밝은 쌍이 식을 지배하지 않도록 평균 밝기로 나눠 준다
             row = np.zeros(NUM_CAMS)
             row[i] = m_ij / scale
             row[j] = -m_ji / scale
             rows.append(row)      # 식:  g_i·m_ij − g_j·m_ji = 0
             targets.append(0.0)
-
         for k in range(NUM_CAMS):
             row = np.zeros(NUM_CAMS)
             row[k] = PRIOR_WEIGHT
             rows.append(row)      # 식:  g_k = 1   (약하게)
             targets.append(PRIOR_WEIGHT)
-
         solution, *_ = np.linalg.lstsq(np.array(rows), np.array(targets), rcond=None)
         gains[:, ch] = solution
-    return gains
+    return gains, vignette
 
 
 # ───────────── [1부] 전체 실행 ─────────────
@@ -856,7 +910,8 @@ def run_calibration(images: list[np.ndarray], feature: str = "sift",
 
     # ⑤ 밝기/색 보정
     say("⑤ 밝기/색 보정 계수 계산 중...")
-    gains = estimate_gains(images, pair_results)
+    gains, vignette = estimate_gains(images, pair_results)
+    say(f"   비네팅: 영상 모서리의 밝기가 중심의 {np.exp(vignette.sum()) * 100:.0f}% (100%면 비네팅 없음)")
     for k in range(NUM_CAMS):
         b, g, r = gains[k]
         say(f"   카메라 {k}: gain  B {b:.3f}  G {g:.3f}  R {r:.3f}")
@@ -868,6 +923,7 @@ def run_calibration(images: list[np.ndarray], feature: str = "sift",
         "feature": feature,
         "homographies": [H.tolist() for H in homographies],   # 카메라 k → 가운데 카메라
         "gains": gains.tolist(),                              # 카메라 k의 (B, G, R) 배율
+        "vignette": vignette.tolist(),                        # 비네팅 계수 (a, b) — 9대 공통
         "baselines": np.round(baselines, 3).tolist(),         # 카메라 k의 기준선 벡터 b_k (우리 방식에서 사용)
         "parallax_range": list(kappa_range),                  # 이 장면의 κ 범위 어림 (우리 방식에서 사용)
         "local_warps": [{"roi": w["roi"], "grid": np.round(w["grid"], 3).tolist()} for w in local_warps],
@@ -959,6 +1015,9 @@ def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = T
     if canvas_w * canvas_h > MAX_CANVAS_PIXELS:
         raise SystemExit(f"캔버스가 비정상적으로 큽니다 ({canvas_w}x{canvas_h}). 캘리브레이션을 다시 확인하세요.")
 
+    # 비네팅을 펴는 지도: 원본 영상에 곱하면 가장자리가 중심과 같은 밝기가 된다 (중심 1, 가장자리 > 1)
+    flat_src = 1.0 / vignette_profile(width, height, calibration.get("vignette", [0.0, 0.0]))
+
     # ⑥-2 (우리 방식) 시차 지도: 영상 9장을 직접 비교해서 픽셀마다 κ를 구한다
     parallax = None
     if warp == "sweep":
@@ -970,7 +1029,7 @@ def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = T
         # 밝기 비교가 목적이므로 --no-gain 이어도 여기서는 항상 보정된 밝기로 비교한다
         parallax = ps.sweep_parallax(frames, homographies, baselines, np.array(calibration["gains"], np.float32),
                                      rois, (xmin, ymin), (canvas_w, canvas_h),
-                                     calibration["parallax_range"], max_parallax(width), verbose)
+                                     calibration["parallax_range"], max_parallax(width), verbose, flat_src)
 
     # (d) 원본 영상 크기의 가중치 지도: 가장 가까운 가장자리까지의 거리
     dist_x = np.minimum(np.arange(width) + 1, width - np.arange(width))      # 좌우 가장자리까지 거리
@@ -1002,6 +1061,8 @@ def build_layout(calibration: dict, warp: str = "homography", use_gain: bool = T
             raise SystemExit(f"모르는 워핑 방식: {warp} (homography, apap, sweep)")
 
         cam["weight"] = warp_camera(weight_src, cam)   # (d) 영상과 똑같이 워핑한 가중치
+        # 비네팅을 펴는 지도도 영상과 똑같이 워핑해 둔다 (--no-gain 이면 보정하지 않으므로 전부 1)
+        cam["flat"] = warp_camera(flat_src, cam, cv2.BORDER_REPLICATE) if use_gain else np.ones((rh, rw), np.float32)
         if warp == "sweep":
             # 가려진 픽셀은 가중치 0. 경계가 칼같이 끊기면 섞을 때 선이 보일 수 있어서,
             # "보이는 쪽"의 가장자리 몇 픽셀은 가중치를 서서히 줄인다 (가려진 쪽은 계속 0).
@@ -1082,11 +1143,12 @@ def warp_camera(image: np.ndarray, cam: dict, border: int = cv2.BORDER_CONSTANT)
 # ───────────── ⑦ 프레임 합성 ─────────────
 
 def warp_all(frames: list[np.ndarray], layout: dict) -> list[np.ndarray]:
-    """9장을 각자의 ROI로 워핑하고 ⑤의 밝기/색 배율을 곱한다. (float32, 값 범위 0~255)"""
+    """9장을 각자의 ROI로 워핑하고 ⑤의 비네팅 보정과 밝기/색 배율을 곱한다. (float32, 값 범위 0~255)"""
     warped = []
     for frame, cam in zip(frames, layout["cameras"]):
         image = warp_camera(frame, cam, cv2.BORDER_REFLECT).astype(np.float32)
-        image *= cam["gain"]   # (B, G, R) 3개 값이 채널별로 곱해진다
+        image *= cam["flat"][..., None]   # 비네팅 펴기: 가장자리일수록 큰 값을 곱한다
+        image *= cam["gain"]              # 카메라별 밝기/색 배율: (B, G, R) 3개 값이 채널별로 곱해진다
         warped.append(image)
     return warped
 

@@ -120,6 +120,8 @@ SGM_LARGE = 60.0         # 이웃 픽셀과 κ가 두 단계 이상 다를 때�
 EDGE_GROW = 4            # 물체 경계를 다듬을 때 물체 쪽을 최대 몇 픽셀(축소본 기준)까지 넓혀 볼지
 EDGE_MARGIN = 6.0        # 넓혔을 때 불일치 점수가 이만큼까지만 나빠져도 받아들인다 (노이즈 수준)
 EDGE_JUMP = 3            # 이웃과 κ가 이 단계 이상 다를 때만 "물체 경계"로 본다
+EVIDENCE_MIN = 20.0      # "벽 위"일 때보다 불일치 점수가 이만큼은 줄어야 "벽에서 떨어져 있다"는 근거로 친다
+EVIDENCE_REACH = 20      # 그런 근거가 주변 이 픽셀(축소본 기준) 안에 하나도 없으면 벽 위(κ=0)로 되돌린다
 UNMATCHED = 80.0         # 어떤 후보에서도 불일치 점수가 이보다 높으면 "맞는 답이 없는 픽셀"(가려진 곳)로 본다
 BASELINE_PRIOR = 0.01    # 기준선 벡터를 다듬을 때 "처음 값 근처에 있어라"는 조건의 세기
 BIG = 1e9                # "값 없음"을 나타내는 큰 수
@@ -303,7 +305,7 @@ def fill_unknown(values: np.ndarray, known: np.ndarray) -> np.ndarray:
 
 
 def prepare_views(frames: list[np.ndarray], homographies: list[np.ndarray], gains: np.ndarray,
-                  rois: list, origin: tuple, canvas_size: tuple):
+                  rois: list, origin: tuple, canvas_size: tuple, flat: np.ndarray | None = None):
     """카메라 영상 9장을 "호모그래피로 벽에 맞춘 상태의, 축소된 흑백 무늬 영상"으로 바꾼다.
 
     좌표 변환 순서: 카메라 픽셀 →(H)→ 가운데 좌표계 →(−xmin, −ymin)→ 캔버스 →(×scale)→ 축소 캔버스
@@ -329,6 +331,8 @@ def prepare_views(frames: list[np.ndarray], homographies: list[np.ndarray], gain
 
         # 밝기 보정을 적용한 흑백 영상 (B, G, R 에 0.114, 0.587, 0.299 를 곱해 더하는 것이 표준 흑백 변환)
         gray = (frames[k].astype(np.float32) * (gains[k] * np.float32([0.114, 0.587, 0.299]))).sum(axis=2)
+        if flat is not None:
+            gray *= flat   # 비네팅 펴기 (가장자리가 어두운 것을 중심과 같은 밝기로)
         if scale < 1:   # 줄이기 전에 살짝 흐리게 해야 계단 현상(aliasing)이 안 생긴다
             gray = cv2.GaussianBlur(gray, (0, 0), 0.5 / scale)
         gray = cv2.warpPerspective(gray, M, size, flags=cv2.INTER_LINEAR)
@@ -435,6 +439,20 @@ def sweep_camera(ref: int, texture: list, valid: list, offsets: list, baselines:
         if not accept.any():
             break
         best[accept] = nearer[accept]
+
+    # ── 근거가 없는 곳은 벽 위(κ=0)로 되돌린다 ("확실할 때만 고친다") ──
+    # 무늬가 없는 넓은 면(흰 벽, 초점이 나간 배경)에서는 어떤 후보든 점수가 비슷해서, 위의 선택이 사실상
+    # 이웃 값이나 노이즈를 따라간 것일 뿐이다. 그런 값으로 영상을 밀면 엉뚱한 무늬가 끌려와 얼룩이 생긴다.
+    # (실제 카메라 영상에서 확인된 문제다.) 그래서 다음 규칙을 둔다:
+    #   근거 = "벽 위(κ=0)라고 했을 때의 점수" − "고른 후보의 점수"   (클수록 벽 위가 아니라는 증거가 뚜렷하다)
+    #   주변 EVIDENCE_REACH 픽셀 안에 뚜렷한 근거(EVIDENCE_MIN 이상)가 하나도 없으면 κ=0 으로 되돌린다.
+    # 주변까지 보는 이유: 물체의 밋밋한 안쪽은 자기 자리에는 근거가 없지만 가까운 테두리·글자에 근거가 있다.
+    # κ=0 은 "호모그래피만 쓴 것"과 같으므로, 이 규칙은 최악의 경우에도 기존 방식보다 나빠지지 않게 하는 안전장치다.
+    zero = np.full_like(best, -first)                                   # κ=0 에 해당하는 후보 번호
+    evidence = np.where(measured, np.maximum(data_at(zero) - data_at(best), 0), 0).astype(np.float32)
+    reach = 2 * EVIDENCE_REACH + 1
+    supported = cv2.dilate(evidence, np.ones((reach, reach), np.uint8)) >= EVIDENCE_MIN   # 주변의 가장 강한 근거
+    best[~supported] = -first
     del volume
     best = best.astype(np.int64)
 
@@ -519,7 +537,8 @@ def to_center_view(kappa: np.ndarray, footprint: np.ndarray, baseline: np.ndarra
 
 def sweep_parallax(frames: list[np.ndarray], homographies: list[np.ndarray], baselines: np.ndarray,
                    gains: np.ndarray, rois: list, origin: tuple, canvas_size: tuple,
-                   kappa_range: tuple, max_shift: float, verbose: bool = True) -> dict:
+                   kappa_range: tuple, max_shift: float, verbose: bool = True,
+                   flat: np.ndarray | None = None) -> dict:
     """우리 방식의 전체 과정: 카메라마다 κ 지도를 구하고(1단계) 가운데 시점으로 옮긴다(2단계).
 
     frames       : 카메라 영상 9장 (원본)
@@ -531,6 +550,7 @@ def sweep_parallax(frames: list[np.ndarray], homographies: list[np.ndarray], bas
     canvas_size  : (가로, 세로)
     kappa_range  : 탐색할 κ의 범위 (작은 값, 큰 값) — 캘리브레이션에서 특징점으로 어림한 범위
     max_shift    : 어떤 카메라든 이 픽셀 이상은 밀지 않는다 (ROI에 둔 여유의 크기)
+    flat         : 비네팅을 펴는 지도 (원본 영상 크기, 없으면 보정하지 않음)
 
     반환: {"kappa": 카메라별 가운데 시점 κ 지도(축소본), "visible": 카메라별 "보이는 자리"(축소본),
            "offsets": 카메라별 축소본 배열의 왼쪽 위 위치, "scale": 축소 비율, "step": 후보 간격,
@@ -539,7 +559,7 @@ def sweep_parallax(frames: list[np.ndarray], homographies: list[np.ndarray], bas
     say = print if verbose else (lambda *a, **k: None)
     num_cams = len(frames)
     canvas_w, canvas_h = canvas_size
-    texture, valid, footprint, offsets, scale = prepare_views(frames, homographies, gains, rois, origin, canvas_size)
+    texture, valid, footprint, offsets, scale = prepare_views(frames, homographies, gains, rois, origin, canvas_size, flat)
 
     # κ 후보: 번호 × step  (0번이 κ=0, 즉 벽)
     reach = float(np.linalg.norm(baselines, axis=1).max())     # 가장 먼 카메라의 기준선 길이

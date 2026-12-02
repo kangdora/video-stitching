@@ -1,16 +1,16 @@
 ﻿algorithm,region,MAE,PSNR_dB,SSIM,BAD_percent
-(a) Homography,all,2.41,29.16,0.9688,1.03
-(a) Homography,overlap,2.54,28.03,0.9701,1.37
-(a) Homography,cards,9.90,19.19,0.8974,10.92
-(c) Homography + seam cutting,all,3.00,27.34,0.9719,0.72
-(c) Homography + seam cutting,overlap,3.13,26.88,0.9737,0.83
-(c) Homography + seam cutting,cards,9.73,18.15,0.9149,6.60
-(b) APAP,all,3.53,26.28,0.9418,2.60
-(b) APAP,overlap,2.77,28.77,0.9623,1.57
-(b) APAP,cards,7.10,21.64,0.9176,7.27
-(d) Ours: rig-aware plane sweep,all,2.36,32.99,0.9756,0.19
-(d) Ours: rig-aware plane sweep,overlap,2.28,35.25,0.9785,0.12
-(d) Ours: rig-aware plane sweep,cards,2.92,28.86,0.9658,0.85
-Ours without seam (sweep + feather),all,1.87,33.27,0.9713,0.24
-Ours without seam (sweep + feather),overlap,1.68,35.69,0.9784,0.20
-Ours without seam (sweep + feather),cards,2.96,27.94,0.9659,1.52
+(a) Homography,all,2.46,29.16,0.9655,1.03
+(a) Homography,overlap,2.56,28.03,0.9683,1.37
+(a) Homography,cards,9.85,19.19,0.8962,10.94
+(c) Homography + seam cutting,all,2.98,27.43,0.9684,0.71
+(c) Homography + seam cutting,overlap,3.11,26.90,0.9705,0.83
+(c) Homography + seam cutting,cards,9.65,18.14,0.9130,6.60
+(b) APAP,all,3.37,26.72,0.9422,2.29
+(b) APAP,overlap,2.66,28.92,0.9631,1.39
+(b) APAP,cards,7.50,21.16,0.9144,7.85
+(d) Ours: rig-aware plane sweep,all,2.36,33.01,0.9721,0.19
+(d) Ours: rig-aware plane sweep,overlap,2.28,35.21,0.9754,0.13
+(d) Ours: rig-aware plane sweep,cards,3.08,28.40,0.9615,0.98
+Ours without seam (sweep + feather),all,1.93,33.14,0.9680,0.25
+Ours without seam (sweep + feather),overlap,1.71,35.41,0.9764,0.21
+Ours without seam (sweep + feather),cards,3.02,27.48,0.9629,1.65

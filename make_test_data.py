@@ -73,6 +73,7 @@ JITTER = 0.03                # 장착 오차: 영상 네 모서리를 영상 크
 GAIN_RANGE = (0.80, 1.20)    # 카메라별 전체 밝기 배율 범위 (0.8 = 20% 어둡게)
 TINT_RANGE = (0.95, 1.05)    # 카메라별 색(B,G,R 채널별) 배율 범위 → 화이트밸런스 차이 흉내
 NOISE_SIGMA = 3.0            # 센서 노이즈의 표준편차 (0~255 밝기 기준)
+VIGNETTE = 0.25              # 비네팅: 영상 모서리가 중심보다 25% 어둡다 (조리개를 활짝 열면 실제 렌즈에서 흔한 정도)
 VIDEO_FRAMES = 30            # 동영상 프레임 수
 VIDEO_FPS = 15               # 동영상 초당 프레임 수
 
@@ -253,6 +254,12 @@ def render(view: np.ndarray, camera: dict, rng: np.random.Generator) -> np.ndarr
     # warpPerspective: 행렬 H에 따라 그림을 변형해서 (CAM_W, CAM_H) 크기로 잘라낸다.
     image = cv2.warpPerspective(view, camera["H_scene_to_cam"], (CAM_W, CAM_H))
     image = image.astype(np.float32) * camera["gain_bgr"]       # 밝기/색 차이 적용
+    # 비네팅: 렌즈는 가장자리로 갈수록 빛을 덜 받아 어둡게 찍힌다.
+    #   밝기 배율 = 1 − VIGNETTE × (중심에서의 거리 ÷ 모서리까지의 거리)²      → 중심 1.0, 모서리 0.75
+    # 이웃 카메라는 같은 곳을 "한쪽은 중심부로, 다른 쪽은 가장자리로" 찍으므로, 보정하지 않으면 겹친 곳의 밝기가 다르다.
+    ys, xs = np.mgrid[0:CAM_H, 0:CAM_W].astype(np.float32)
+    rho2 = ((xs - CAM_W / 2) ** 2 + (ys - CAM_H / 2) ** 2) / ((CAM_W / 2) ** 2 + (CAM_H / 2) ** 2)
+    image *= (1 - VIGNETTE * rho2)[..., None]
     image += rng.normal(0, NOISE_SIGMA, size=image.shape)        # 센서 노이즈 추가
     return np.clip(image, 0, 255).astype(np.uint8)               # 0~255 범위로 정리
 
@@ -351,7 +358,7 @@ def main():
 
     # 5) 정답 저장 (스티칭 코드는 이 파일을 쓰지 않는다. 채점용.)
     truth = {
-        "rig": {"focal_mm": FOCAL_MM, "pixel_um": PIXEL_UM, "pitch_mm": [PITCH_X_MM, PITCH_Y_MM],
+        "rig": {"vignette": VIGNETTE, "focal_mm": FOCAL_MM, "pixel_um": PIXEL_UM, "pitch_mm": [PITCH_X_MM, PITCH_Y_MM],
                 "distance_mm": args.distance, "overlap": [geo["overlap_x"], geo["overlap_y"]]},
         "scene_size": [geo["scene_w"], geo["scene_h"]],
         "step_px": [geo["step_x"], geo["step_y"]],   # 이웃 카메라 사이에 벽 그림이 옮겨지는 양 (픽셀)
