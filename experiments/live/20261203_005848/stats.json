@@ -1,0 +1,93 @@
+{
+ "frames_shown": 102,
+ "sets_grabbed": 104,
+ "seconds": 10.1,
+ "args": {
+  "calibration": "experiments/real/setC1/calibration.json",
+  "reference": "data/setC1_plane_blackbg_35ms",
+  "calibrate_now": false,
+  "adapt": false,
+  "warp": "homography",
+  "blend": "seam",
+  "width": 1280,
+  "binning": 2,
+  "exposure_us": 35000.0,
+  "gain_db": 0.0,
+  "timeout_ms": 3000,
+  "duration": 10.0,
+  "record": 4.0,
+  "out": "experiments/live",
+  "no_window": false,
+  "no_equalize": true,
+  "stitched_only": false,
+  "sdk_path": null,
+  "trigger": "software"
+ },
+ "log": [
+  {
+   "t": 0.1,
+   "fps": 0.0,
+   "grab_ms": 1235.9,
+   "grab_sets_per_s": 23.19,
+   "trigger_ms": 6.62,
+   "convert_ms": 17.2,
+   "stitch_ms": 16.1,
+   "compose_ms": 25.2,
+   "show_ms": 0.0,
+   "lag_ms": 6260,
+   "gpu_temp_C": 80.0
+  },
+  {
+   "t": 2.3,
+   "fps": 10.4,
+   "grab_ms": 201.6,
+   "grab_sets_per_s": 11.03,
+   "trigger_ms": 6.26,
+   "convert_ms": 8.8,
+   "stitch_ms": 14.6,
+   "compose_ms": 17.2,
+   "show_ms": 26.3,
+   "lag_ms": 33,
+   "gpu_temp_C": 81.0
+  },
+  {
+   "t": 4.3,
+   "fps": 10.11,
+   "grab_ms": 100.9,
+   "grab_sets_per_s": 10.83,
+   "trigger_ms": 6.64,
+   "convert_ms": 8.9,
+   "stitch_ms": 15.1,
+   "compose_ms": 16.8,
+   "show_ms": 23.9,
+   "lag_ms": 37,
+   "gpu_temp_C": 81.0
+  },
+  {
+   "t": 6.4,
+   "fps": 9.94,
+   "grab_ms": 92.4,
+   "grab_sets_per_s": 10.57,
+   "trigger_ms": 7.37,
+   "convert_ms": 9.0,
+   "stitch_ms": 16.1,
+   "compose_ms": 17.4,
+   "show_ms": 24.3,
+   "lag_ms": 41,
+   "gpu_temp_C": 78.0
+  },
+  {
+   "t": 8.5,
+   "fps": 10.07,
+   "grab_ms": 90.9,
+   "grab_sets_per_s": 10.34,
+   "trigger_ms": 7.35,
+   "convert_ms": 8.6,
+   "stitch_ms": 15.5,
+   "compose_ms": 16.9,
+   "show_ms": 23.8,
+   "lag_ms": 34,
+   "gpu_temp_C": 77.0
+  }
+ ]
+}

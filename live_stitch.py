@@ -54,7 +54,7 @@ import cv2
 import numpy as np
 
 import stitch as S
-from capture_hikrobot import check, close_camera, import_sdk, list_devices, open_camera
+from capture_hikrobot import check, close_camera, import_sdk, list_devices, load_profile, open_camera
 from fast_stitch import FastStitcher, side_by_side
 from live_view import arrange, put_text
 
@@ -161,7 +161,8 @@ def make_stitcher(calibration, reference_frames, frame_width, args):
         calibration = S.adapt_to_scene(calibration, reference_frames, verbose=False)
     layout = S.build_layout(calibration, args.warp, frames=reference_frames, verbose=False)
     input_scale = frame_width / calibration["image_size"][0]     # 실시간 프레임이 캘리브레이션 해상도의 몇 배인가
-    stitcher = FastStitcher(layout, reference_frames, args.blend, args.width, input_scale, "cpu")
+    stitcher = FastStitcher(layout, reference_frames, args.blend, args.width, input_scale, "cpu",
+                            equalize=not getattr(args, "no_equalize", False))
     print(f"   준비 {time.time() - start:.1f}초, 출력 {stitcher.size[0]}x{stitcher.size[1]}, input_scale {input_scale:.3f}", flush=True)
     return stitcher
 
@@ -200,10 +201,15 @@ def main():
     parser.add_argument("--record", type=float, default=0, help="시작 3초 뒤부터 이 시간(초)만큼 화면을 녹화한다 (0 = 녹화 안 함, v 키로도 가능)")
     parser.add_argument("--out", default="experiments/live", help="녹화·기록을 저장할 폴더")
     parser.add_argument("--no-window", action="store_true", help="창을 띄우지 않고 속도만 잰다")
+    parser.add_argument("--no-equalize", action="store_true",
+                        help="기준 프레임으로 카메라별 밝기·색을 맞추는 보정(fast_stitch equalize)을 끈다. "
+                             "보정을 쓰려면 기준 프레임이 실시간과 같은 노출·조리개로 찍힌 지금 장면이어야 한다")
     parser.add_argument("--stitched-only", action="store_true",
                         help="스티칭 결과만 띄운다 (기본은 결과물 1 화면: 왼쪽 원본 9장 3x3 | 오른쪽 스티칭 결과)")
     parser.add_argument("--sdk-path")
+    parser.add_argument("--profile", help="카메라별 색 비율 프로필(JSON). 9대의 색·밝기를 카메라 안에서 맞춘다")
     args = parser.parse_args()
+    args.profile_data = load_profile(args.profile)
     if not args.calibrate_now and not (args.calibration and args.reference):
         raise SystemExit("-c 와 --reference 를 주거나 --calibrate-now 를 주세요.")
     args.trigger = "software"

@@ -169,11 +169,25 @@ RESTORE_ORDER = [
 BALANCE_CHANNELS = {0: "Red", 1: "Green", 2: "Blue"}
 
 
+def load_profile(path: str | None) -> dict | None:
+    """카메라 프로필 파일을 읽어 {시리얼번호: {"Red": 비율, "Green": 비율, "Blue": 비율}} 로 돌려준다. 없으면 None."""
+    if not path:
+        return None
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    return data["cameras"]
+
+
 def read_settings(mv, cam) -> list[tuple]:
     """RESTORE_ORDER 에 적힌 설정들의 지금 값을 읽어 [(종류, 이름, 값), ...] 으로 돌려준다.
     카메라 모델에 따라 없는 설정은 읽기에 실패하는데, 그런 것은 되돌릴 것도 없으므로 그냥 건너뛴다."""
     saved = []
-    for kind, key in RESTORE_ORDER:
+    # 화이트밸런스 자동(Once/Continuous)이 켜져 있으면 색 선택(BalanceRatioSelector)을 바꿀 수 없다(오류 0x80000106).
+    # 그러면 빨강 값만 세 번 읽게 되므로, 다른 값(자동 모드 포함)을 모두 읽은 "다음에" 자동을 끄고 색 비율을 읽는다.
+    # (자동 모드의 원래 값은 위에서 읽어 둔 것으로 되돌리고, 어차피 open_camera 가 촬영 중에는 자동을 끈다)
+    order = [item for item in RESTORE_ORDER if item[0] != "balance"] + [item for item in RESTORE_ORDER if item[0] == "balance"]
+    for kind, key in order:
+        if kind == "balance":
+            cam.MV_CC_SetEnumValue("BalanceWhiteAuto", 0)
         if kind == "enum":
             value = mv.MVCC_ENUMVALUE()
             ok = cam.MV_CC_GetEnumValue(key, value) == 0
@@ -198,10 +212,12 @@ def read_settings(mv, cam) -> list[tuple]:
                         ratios[channel] = ratio.nCurValue
                 cam.MV_CC_SetEnumValue("BalanceRatioSelector", selector.nCurValue)
             current = {"selector": selector.nCurValue, "ratios": ratios}
-            ok = ok and bool(ratios)
+            ok = ok and len(ratios) == len(BALANCE_CHANNELS)    # 세 색을 다 읽었을 때만 (일부만 읽으면 되돌리지 않는다)
         if ok:
             saved.append((kind, key, current))
-    return saved
+    # 되돌릴 때는 RESTORE_ORDER 순서(값 → 모드)를 지킨다
+    rank = {key: k for k, (_, key) in enumerate(RESTORE_ORDER)}
+    return sorted(saved, key=lambda item: rank[item[1]])
 
 
 def restore_settings(cam, saved: list[tuple]) -> list[str]:
@@ -242,6 +258,17 @@ def open_camera(mv, device: dict, args):
     # 9대가 보는 장면이 서로 달라서 색이 카메라마다 제각각이 되고, 촬영할 때마다도 달라진다 → 이음새에서 색이 튄다.
     # 그래서 촬영하는 동안은 자동을 끄고, 지금 들어 있는 색 비율(9대 모두 같은 값)을 그대로 쓴다.
     cam.MV_CC_SetEnumValue("BalanceWhiteAuto", 0)   # 0 = 자동 끄기 (없는 모델이면 실패해도 무시)
+
+    # 카메라 프로필(--profile): 카메라마다 색 비율(빨강·초록·파랑)을 따로 넣어 9대의 색과 밝기를 카메라 안에서 맞춘다.
+    # 같은 모델이라도 센서·렌즈·조리개 눈금이 조금씩 달라 같은 흰색을 다르게 찍는다(실측: 밝기 0.85~1.19배, 색조 ±3%).
+    # 카메라 안에서 맞추면 (1) 왼쪽 원본 9장부터 고르게 보이고 (2) 8비트로 잘리기 전에 곱해지므로 소프트웨어 보정보다 계단이 덜 생긴다.
+    # 프로필 만드는 법: experiments/make_camera_profile.py. 닫을 때는 원래 값(9대 모두 1686)으로 되돌린다.
+    profile = getattr(args, "profile_data", None)
+    if profile and device["serial"] in profile:
+        ratios = profile[device["serial"]]
+        for channel, name in BALANCE_CHANNELS.items():           # 0=Red, 1=Green, 2=Blue
+            check(cam.MV_CC_SetEnumValue("BalanceRatioSelector", channel), "색 선택")
+            check(cam.MV_CC_SetIntValue("BalanceRatio", int(ratios[name])), f"{name} 색 비율 설정")
 
     # 촬영 방식: 트리거 모드를 켜면 "신호가 올 때만" 한 장씩 찍는다
     check(cam.MV_CC_SetEnumValue("TriggerMode", mv.MV_TRIGGER_MODE_ON), "트리거 모드 켜기")
@@ -458,7 +485,9 @@ def main():
                              " (실제 배선은 신호를 넣어 보지 않아 미확인)")
     parser.add_argument("--timeout-ms", type=int, default=3000, help="영상 한 장을 기다리는 최대 시간")
     parser.add_argument("--sdk-path", help="MvCameraControl_class.py 가 있는 MvImport 폴더 (자동으로 못 찾을 때)")
+    parser.add_argument("--profile", help="카메라별 색 비율 프로필(JSON, experiments/make_camera_profile.py 로 만든다)")
     args = parser.parse_args()
+    args.profile_data = load_profile(args.profile)
 
     mv = import_sdk(args.sdk_path)
     if hasattr(mv.MvCamera, "MV_CC_Initialize"):   # 새 버전 SDK(4.3 이상)는 시작할 때 초기화가 필요하다
