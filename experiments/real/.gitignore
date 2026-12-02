@@ -6,3 +6,6 @@ fig3_algorithm_comparison.png
 # 단, 최신 코드(e43b5fb)로 돌린 세트의 4칸 비교 그림은 분석 쪽에서 바로 볼 수 있게 넣는다
 !*_e43b5fb/figures/fig3_algorithm_comparison.png
 calibration.json
+# 보고서용으로 줄인 그림(JPEG, 긴 변 3000)은 넣는다
+!*/share/*.jpg
+fig3_scores_vs_truth.csv
