@@ -120,6 +120,8 @@ SGM_LARGE = 60.0         # 이웃 픽셀과 κ가 두 단계 이상 다를 때�
 EDGE_GROW = 4            # 물체 경계를 다듬을 때 물체 쪽을 최대 몇 픽셀(축소본 기준)까지 넓혀 볼지
 EDGE_MARGIN = 6.0        # 넓혔을 때 불일치 점수가 이만큼까지만 나빠져도 받아들인다 (노이즈 수준)
 EDGE_JUMP = 3            # 이웃과 κ가 이 단계 이상 다를 때만 "물체 경계"로 본다
+MATCH_GOOD = 12.0        # 고른 후보의 불일치 점수가 이 이하면 "잘 맞는다"고 본다 (노이즈 수준의 두 배쯤)
+MATCH_RATIO = 0.5        # 그보다 높더라도 "벽 위"일 때의 점수를 절반 이하로 줄였다면 받아들인다
 EVIDENCE_MIN = 20.0      # "벽 위"일 때보다 불일치 점수가 이만큼은 줄어야 "벽에서 떨어져 있다"는 근거로 친다
 EVIDENCE_REACH = 20      # 그런 근거가 주변 이 픽셀(축소본 기준) 안에 하나도 없으면 벽 위(κ=0)로 되돌린다
 UNMATCHED = 80.0         # 어떤 후보에서도 불일치 점수가 이보다 높으면 "맞는 답이 없는 픽셀"(가려진 곳)로 본다
@@ -440,6 +442,18 @@ def sweep_camera(ref: int, texture: list, valid: list, offsets: list, baselines:
             break
         best[accept] = nearer[accept]
 
+    # ── 고른 후보가 정말로 잘 맞는지 확인하고, 아니면 벽 위(κ=0)로 되돌린다 ──
+    # 탐색 범위 밖의 깊이에 있는 것(예: 기준 평면보다 한참 뒤에 있는 배경)은 어떤 후보를 시험해도 맞지 않는다.
+    # 그래도 "그중 가장 덜 나쁜 후보"는 뽑히는데, 그 값으로 영상을 밀면 깊이 경계가 계단처럼 깨진다.
+    # (실제 카메라 영상에서, 판과 그 뒤 배경의 경계에서 확인된 문제다.) 다음 둘 중 하나면 믿지 않는다:
+    #   - 탐색 범위의 맨 끝 후보가 뽑혔다 → 진짜 답은 범위 밖에 있을 가능성이 높다
+    #   - 뽑힌 후보의 점수가 여전히 높고(MATCH_GOOD 초과), 벽 위일 때에 비해 절반도 못 줄였다
+    zero = np.full_like(best, -first)                                   # κ=0 에 해당하는 후보 번호
+    chosen, plane = data_at(best), data_at(zero)
+    at_end = (best <= 0) | (best >= last_index)
+    poor = (chosen > MATCH_GOOD) & (chosen > MATCH_RATIO * plane)
+    best[measured & (best != -first) & (at_end | poor)] = -first
+
     # ── 근거가 없는 곳은 벽 위(κ=0)로 되돌린다 ("확실할 때만 고친다") ──
     # 무늬가 없는 넓은 면(흰 벽, 초점이 나간 배경)에서는 어떤 후보든 점수가 비슷해서, 위의 선택이 사실상
     # 이웃 값이나 노이즈를 따라간 것일 뿐이다. 그런 값으로 영상을 밀면 엉뚱한 무늬가 끌려와 얼룩이 생긴다.
@@ -448,7 +462,6 @@ def sweep_camera(ref: int, texture: list, valid: list, offsets: list, baselines:
     #   주변 EVIDENCE_REACH 픽셀 안에 뚜렷한 근거(EVIDENCE_MIN 이상)가 하나도 없으면 κ=0 으로 되돌린다.
     # 주변까지 보는 이유: 물체의 밋밋한 안쪽은 자기 자리에는 근거가 없지만 가까운 테두리·글자에 근거가 있다.
     # κ=0 은 "호모그래피만 쓴 것"과 같으므로, 이 규칙은 최악의 경우에도 기존 방식보다 나빠지지 않게 하는 안전장치다.
-    zero = np.full_like(best, -first)                                   # κ=0 에 해당하는 후보 번호
     evidence = np.where(measured, np.maximum(data_at(zero) - data_at(best), 0), 0).astype(np.float32)
     reach = 2 * EVIDENCE_REACH + 1
     supported = cv2.dilate(evidence, np.ones((reach, reach), np.uint8)) >= EVIDENCE_MIN   # 주변의 가장 강한 근거
