@@ -1,0 +1,135 @@
+[STAGE] flush_denormal=True
+[STAGE] device=cpu threads=8
+<==================== setting arguments ===================>
+
+Namespace(gpu='0', max_iter=50, path='C:/Users/jungy/dev/video-stitching/experiments/udis2/results/B1_1-1_1-2_s0.5_cpu/', img1_name='input1.png', img2_name='input2.png', save_every=5)
+load model from C:\Users\jungy\dev\video-stitching\third_party\UDIS2\Warp\model\epoch100_model.pth!
+##################start iteration#######################
+[STEP] t=10.2
+Training: Iteration[001/050] Total Loss: 0.0687 lr=0.00000476
+test_other.py:123: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at C:\actions-runner\_work\pytorch\pytorch\torch\csrc\autograd\generated\python_variable_methods.cpp:821.)
+  f.write('{},{:.6f}\n'.format(current_iter, float(total_loss)))
+tensor(2071.3611)
+tensor(1075.8689)
+[ WARN:0@13.977] global loadsave.cpp:1108 imwrite_ Unsupported depth image for selected encoder is fallbacked to CV_8U.
+[STEP] t=20.1
+Training: Iteration[002/050] Total Loss: 0.0658 lr=0.00000461
+[STEP] t=27.5
+Training: Iteration[003/050] Total Loss: 0.0627 lr=0.00000447
+[STEP] t=35.0
+Training: Iteration[004/050] Total Loss: 0.0601 lr=0.00000434
+[STEP] t=43.5
+Training: Iteration[005/050] Total Loss: 0.0570 lr=0.00000421
+tensor(2060.4985)
+tensor(1082.1838)
+[STEP] t=54.9
+Training: Iteration[006/050] Total Loss: 0.0542 lr=0.00000408
+[STEP] t=62.3
+Training: Iteration[007/050] Total Loss: 0.0527 lr=0.00000396
+[STEP] t=69.0
+Training: Iteration[008/050] Total Loss: 0.0501 lr=0.00000384
+[STEP] t=75.7
+Training: Iteration[009/050] Total Loss: 0.0477 lr=0.00000373
+[STEP] t=82.2
+Training: Iteration[010/050] Total Loss: 0.0473 lr=0.00000362
+tensor(2040.4648)
+tensor(1084.5873)
+[STEP] t=91.9
+Training: Iteration[011/050] Total Loss: 0.0462 lr=0.00000351
+[STEP] t=98.3
+Training: Iteration[012/050] Total Loss: 0.0448 lr=0.00000340
+[STEP] t=105.0
+Training: Iteration[013/050] Total Loss: 0.0442 lr=0.00000330
+[STEP] t=111.4
+Training: Iteration[014/050] Total Loss: 0.0439 lr=0.00000320
+[STEP] t=117.9
+Training: Iteration[015/050] Total Loss: 0.0428 lr=0.00000310
+tensor(2031.9128)
+tensor(1080.8744)
+[STEP] t=127.1
+Training: Iteration[016/050] Total Loss: 0.0425 lr=0.00000301
+[STEP] t=133.5
+Training: Iteration[017/050] Total Loss: 0.0419 lr=0.00000292
+[STEP] t=140.0
+Training: Iteration[018/050] Total Loss: 0.0412 lr=0.00000283
+[STEP] t=146.2
+Training: Iteration[019/050] Total Loss: 0.0403 lr=0.00000275
+[STEP] t=152.6
+Training: Iteration[020/050] Total Loss: 0.0399 lr=0.00000267
+tensor(2031.6562)
+tensor(1081.5610)
+[STEP] t=161.8
+Training: Iteration[021/050] Total Loss: 0.0399 lr=0.00000259
+[STEP] t=167.9
+Training: Iteration[022/050] Total Loss: 0.0392 lr=0.00000251
+[STEP] t=174.2
+Training: Iteration[023/050] Total Loss: 0.0388 lr=0.00000243
+[STEP] t=180.5
+Training: Iteration[024/050] Total Loss: 0.0383 lr=0.00000236
+[STEP] t=186.5
+Training: Iteration[025/050] Total Loss: 0.0380 lr=0.00000229
+tensor(2031.5952)
+tensor(1081.2479)
+[STEP] t=195.3
+Training: Iteration[026/050] Total Loss: 0.0377 lr=0.00000222
+[STEP] t=201.6
+Training: Iteration[027/050] Total Loss: 0.0375 lr=0.00000215
+[STEP] t=208.0
+Training: Iteration[028/050] Total Loss: 0.0373 lr=0.00000209
+[STEP] t=214.0
+Training: Iteration[029/050] Total Loss: 0.0370 lr=0.00000203
+[STEP] t=220.0
+Training: Iteration[030/050] Total Loss: 0.0368 lr=0.00000197
+tensor(2034.1238)
+tensor(1080.2999)
+[STEP] t=229.1
+Training: Iteration[031/050] Total Loss: 0.0365 lr=0.00000191
+[STEP] t=235.3
+Training: Iteration[032/050] Total Loss: 0.0364 lr=0.00000185
+[STEP] t=241.3
+Training: Iteration[033/050] Total Loss: 0.0363 lr=0.00000179
+[STEP] t=247.5
+Training: Iteration[034/050] Total Loss: 0.0361 lr=0.00000174
+[STEP] t=253.6
+Training: Iteration[035/050] Total Loss: 0.0358 lr=0.00000169
+tensor(2036.0520)
+tensor(1080.4677)
+[STEP] t=262.5
+Training: Iteration[036/050] Total Loss: 0.0355 lr=0.00000164
+[STEP] t=268.7
+Training: Iteration[037/050] Total Loss: 0.0354 lr=0.00000159
+[STEP] t=274.8
+Training: Iteration[038/050] Total Loss: 0.0368 lr=0.00000154
+[STEP] t=280.9
+Training: Iteration[039/050] Total Loss: 0.0373 lr=0.00000149
+[STEP] t=286.9
+Training: Iteration[040/050] Total Loss: 0.0363 lr=0.00000145
+tensor(2036.7345)
+tensor(1081.1378)
+[STEP] t=295.6
+Training: Iteration[041/050] Total Loss: 0.0367 lr=0.00000141
+[STEP] t=301.9
+Training: Iteration[042/050] Total Loss: 0.0370 lr=0.00000136
+[STEP] t=308.0
+Training: Iteration[043/050] Total Loss: 0.0360 lr=0.00000132
+[STEP] t=314.0
+Training: Iteration[044/050] Total Loss: 0.0350 lr=0.00000128
+[STEP] t=320.0
+Training: Iteration[045/050] Total Loss: 0.0351 lr=0.00000124
+tensor(2033.7297)
+tensor(1081.1643)
+[STEP] t=328.8
+Training: Iteration[046/050] Total Loss: 0.0351 lr=0.00000121
+[STEP] t=334.8
+Training: Iteration[047/050] Total Loss: 0.0352 lr=0.00000117
+[STEP] t=341.0
+Training: Iteration[048/050] Total Loss: 0.0352 lr=0.00000114
+[STEP] t=347.2
+Training: Iteration[049/050] Total Loss: 0.0350 lr=0.00000110
+[STEP] t=353.3
+Training: Iteration[050/050] Total Loss: 0.0347 lr=0.00000107
+tensor(2037.4822)
+tensor(1080.5348)
+##################end iteration#######################
+[STAGE] seconds=357.0 peak_gpu_GiB=0.00

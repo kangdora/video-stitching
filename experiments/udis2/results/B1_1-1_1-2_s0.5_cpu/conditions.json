@@ -1,0 +1,57 @@
+{
+ "img1": "C:\\Users\\jungy\\dev\\video-stitching\\data\\setB1_objects\\cam_1_1.png",
+ "img2": "C:\\Users\\jungy\\dev\\video-stitching\\data\\setB1_objects\\cam_1_2.png",
+ "input_size": [
+  "1536x1024",
+  "1536x1024"
+ ],
+ "scale": 0.5,
+ "max_iter": 50,
+ "device": "cpu",
+ "threads": 8,
+ "throttle_ms": 1000.0,
+ "temp_limit_C": 86.0,
+ "zone_limit_C": 85.0,
+ "save_every": 5,
+ "warp": {
+  "stopped": null,
+  "seconds": 357.0,
+  "peak_gpu_GiB": 0.0,
+  "iterations_run": 50,
+  "seconds_per_iteration": 7.0,
+  "max_gpu_temp_C": 82.0,
+  "max_gpu_power_W": 43.85,
+  "zone_temp_C_range": [
+   45.0,
+   45.0
+  ],
+  "cpu_perf_percent_range": [
+   58.0,
+   140.0
+  ],
+  "cpu_util_percent_max": 51.0,
+  "passive_limit_min": 100.0
+ },
+ "composition": {
+  "stopped": null,
+  "seconds": 7.7,
+  "peak_gpu_GiB": 0.0,
+  "iterations_run": null,
+  "seconds_per_iteration": null,
+  "max_gpu_temp_C": 72.0,
+  "max_gpu_power_W": 13.36,
+  "zone_temp_C_range": [
+   45.0,
+   45.0
+  ],
+  "cpu_perf_percent_range": [
+   93.0,
+   122.0
+  ],
+  "cpu_util_percent_max": 32.0,
+  "passive_limit_min": 100.0
+ },
+ "composition_used_warp_iteration": "50",
+ "udis2_commit": "b415895",
+ "time": "2026-12-03 02:08:36"
+}
