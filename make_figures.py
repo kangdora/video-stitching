@@ -15,6 +15,9 @@ make_figures.py — 과제 1-1의 결과물 3종을 한 번에 만든다
 
     선택 옵션
     --warp / --blend     결과물 1에 쓸 "대표" 방식 (기본: sweep + seam = 우리 방식)
+    --calibration-from 파일   다른 세트로 해 둔 캘리브레이션(calibration.json)을 이 장면에 쓴다.
+                         "무늬 많은 평면만 찍은 세트"로 캘리브레이션하고 "물체를 놓은 세트"에 적용할 때 쓴다.
+                         (물체가 있는 장면으로 직접 캘리브레이션하면 기준 평면이 흐트러진다 — stitch.adapt_to_scene 설명 참고)
     --deep 그림파일      다른 프로그램(예: 딥러닝 UDIS++)으로 만든 스티칭 결과. 주면 결과물 3의 (c) 자리에 넣는다
     --deep-name 이름     그 그림에 붙일 이름 (기본: "UDIS++ (deep learning)")
     --zoom x,y,w,h       결과물 3에서 확대할 위치를 직접 지정 (파노라마 픽셀 좌표). 생략하면 자동 선택
@@ -444,6 +447,8 @@ def main():
     parser.add_argument("--deep", help="다른 프로그램(딥러닝 등)으로 만든 스티칭 결과 그림. 결과물 3의 (c) 자리에 넣는다")
     parser.add_argument("--deep-name", default="UDIS++ (deep learning)", help="--deep 그림에 붙일 이름")
     parser.add_argument("-c", "--calibration", default="calibration.json", help="캘리브레이션 저장 경로")
+    parser.add_argument("--calibration-from",
+                        help="다른 세트(무늬 많은 평면)로 해 둔 calibration.json. 주면 새로 캘리브레이션하지 않고 그것을 이 장면에 맞춰 쓴다")
     args = parser.parse_args()
 
     out_dir = Path(args.out)
@@ -459,7 +464,13 @@ def main():
 
     # 캘리브레이션 (SIFT 기준). 결과는 파일로도 저장해서 stitch.py image/video 가 그대로 쓸 수 있게 한다.
     print("[캘리브레이션]")
-    calibration, _ = S.run_calibration(frames, "sift", debug_dir=None)
+    if args.calibration_from:
+        # 리그 캘리브레이션은 다른 세트의 것을 쓰고, 이 장면의 시차 정보만 다시 구한다
+        base = S.load_calibration(args.calibration_from)
+        S.check_frame_size(frames[0], base)
+        calibration = S.adapt_to_scene(base, frames)
+    else:
+        calibration, _ = S.run_calibration(frames, "sift", debug_dir=None)
     Path(args.calibration).write_text(json.dumps(calibration), encoding="utf-8")
 
     print("\n[결과물 2] 특징점 매칭 결과")

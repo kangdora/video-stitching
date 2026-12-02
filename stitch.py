@@ -933,6 +933,49 @@ def run_calibration(images: list[np.ndarray], feature: str = "sift",
     return calibration, pair_results
 
 
+def adapt_to_scene(calibration: dict, images: list[np.ndarray], feature: str = "sift", verbose: bool = True) -> dict:
+    """이미 해 둔 리그 캘리브레이션을 "다른 장면"에 쓸 수 있게 맞춘다.
+
+    왜 필요한가:
+        호모그래피는 "기준 평면 하나"를 맞추는 변환이다. 물체가 놓인 장면으로 캘리브레이션을 하면,
+        카메라 쌍마다 그 쌍의 겹침 영역에서 넓게 보이는 면(어떤 쌍은 벽, 어떤 쌍은 물체)에 맞춰져서
+        9대의 기준 평면이 서로 어긋난다. 그러면 평평한 벽의 글자까지 겹쳐 보이고, 남은 어긋남이
+        우리 방식의 탐색 범위를 넘어 버린다. (실제 카메라의 입체 세트에서 확인된 문제다.)
+
+    해결: 캘리브레이션은 "무늬가 많은 평면만" 찍은 세트로 한 번 하고, 그 결과를 물체가 놓인 장면에 그대로 쓴다.
+        리그가 고정이면 카메라끼리의 관계(호모그래피, 밝기 배율, 비네팅)는 장면이 바뀌어도 같다.
+        장면에 따라 달라지는 것은 "튀어나온 물체가 어디에 얼마나 있는가"뿐이므로 그것만 새 영상에서 다시 구한다:
+          - 특징점 묶음과 시차의 범위 (우리 방식이 탐색할 범위)
+          - 기준선 벡터의 미세 조정 (튀어나온 물체가 있어야 정확히 잴 수 있다)
+          - APAP의 국소 워핑
+
+    반환: 새 장면용으로 고친 캘리브레이션 (원래 것은 바꾸지 않는다)
+    """
+    say = print if verbose else (lambda *a, **k: None)
+    width, height = calibration["image_size"]
+    homographies = [np.array(H) for H in calibration["homographies"]]
+
+    say(f"새 장면의 특징점으로 시차만 다시 분석하는 중... (호모그래피·밝기 보정은 기존 캘리브레이션 그대로)")
+    features = [detect_features(img, feature) for img in images]
+    pair_results = {}
+    for i, j in neighbor_pairs():
+        result = match_pair(features[i], features[j], feature)
+        if result is not None:
+            pair_results[(i, j)] = result
+    tracks, baselines = build_tracks(homographies, pair_results, width, height)
+    kappa_range = parallax_range(tracks, baselines)
+    reach = float(np.linalg.norm(baselines, axis=1).max())
+    say(f"   같은 지점 묶음 {len(tracks)}개, 이 장면의 시차 범위(가장 먼 카메라 기준): "
+        f"{kappa_range[0] * reach:.0f} ~ {kappa_range[1] * reach:.0f}px")
+    local_warps = compute_local_warps(homographies, tracks, width, height, verbose=False)
+
+    adapted = dict(calibration)
+    adapted["baselines"] = np.round(baselines, 3).tolist()
+    adapted["parallax_range"] = list(kappa_range)
+    adapted["local_warps"] = [{"roi": w["roi"], "grid": np.round(w["grid"], 3).tolist()} for w in local_warps]
+    return adapted
+
+
 def calibrate(folder: str, out_path: str, debug_dir: str | None, feature: str):
     """명령줄용: 폴더에서 9장을 읽어 캘리브레이션하고 JSON으로 저장한다."""
     images = [read_first_frame(p) for p in find_camera_files(folder)]

@@ -321,7 +321,12 @@ def main():
         scene = cv2.resize(scene, (geo["scene_w"], geo["scene_h"]))
     else:
         scene = make_scene(geo, rng)
-    cards = [] if args.flat else make_cards(geo, rng)
+    # --flat 이어도 카드는 일단 만들고 버린다. 카드를 만들 때 난수를 쓰는데, 그 단계를 건너뛰면 그 뒤에 만드는
+    # 카메라 9대의 장착 오차·밝기가 달라져서 "같은 리그로 물체만 치운 장면"이 되지 않기 때문이다.
+    # (평면 세트로 캘리브레이션하고 물체 세트에 적용하는 시험을 하려면 두 세트의 리그가 같아야 한다.)
+    cards = make_cards(geo, rng)
+    if args.flat:
+        cards = []
     cv2.imwrite(str(out / "scene.png"), scene)
     # 채점용 정답 그림: "가운데 카메라 자리에 아주 넓게 찍는 카메라 한 대가 있었다면 보였을 장면".
     # 스티칭의 목표가 바로 이 그림이므로, 알고리즘별 결과를 이것과 비교하면 점수를 매길 수 있다.
