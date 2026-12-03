@@ -28,3 +28,6 @@ output/*
 
 # Claude Code 로컬 설정
 .claude/
+
+# 점 구름 파일: 수십 MB 라서 올리지 않는다 (make_depth_figures.py 로 다시 만들 수 있다)
+*.ply

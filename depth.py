@@ -77,6 +77,7 @@ LR_MAX_DIFF = 1        # 좌→우, 우→좌 결과가 이 픽셀보다 더 다
 SPECKLE_SIZE = 200     # 주변과 동떨어진 작은 조각(이 픽셀 수 이하)은 잡음으로 보고 버린다
 SPECKLE_RANGE = 2      # "동떨어졌다"의 기준: 시차가 이 픽셀 이상 차이
 TEXTURE_WINDOW = 9     # 무늬가 있는지 보는 창의 한 변 (픽셀)
+TEXTURE_AREA = 1500    # 무늬 없는 구역이 이 픽셀 수보다 넓을 때만 버린다 (작은 구역은 주변의 무늬가 붙잡아 주므로 SGM 의 값을 믿는다)
 TEXTURE_MIN = 0.8      # 창 안의 "가로 방향 밝기 변화"의 평균이 이보다 작으면 무늬 없는 면으로 보고 깊이를 버린다 (0~255 기준).
                        # 센서 노이즈만 있는 면에서 이 값은 약 0.7 이다 (노이즈 표준편차 2 기준). 그보다 조금 높게 잡았다.
                        # 실제 영상은 노이즈와 흐림 정도가 다르므로 촬영본을 보고 다시 정해야 한다
@@ -188,7 +189,13 @@ def find_disparity(rect_left: np.ndarray, rect_right: np.ndarray, focal: float, 
     gray = cv2.cvtColor(rect_left, cv2.COLOR_BGR2GRAY).astype(np.float32)
     change = np.abs(cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)) / 8.0     # ÷8: 소벨 필터의 배율을 없애 "이웃 픽셀과의 밝기 차이" 단위로
     texture = cv2.blur(change, (TEXTURE_WINDOW, TEXTURE_WINDOW))
-    disparity[texture < TEXTURE_MIN] = 0
+    # 다만 무늬 없는 구역이 작으면(단색 도형의 안쪽, 글자 사이의 여백) 바로 옆의 무늬가 값을 붙잡아 주므로 SGM 의 답이 대체로 맞는다.
+    # 그래서 "넓게 이어진" 무늬 없는 구역만 버린다. 이어진 덩어리마다 넓이를 재서(connectedComponents) 기준보다 큰 것만 지운다.
+    plain = (texture < TEXTURE_MIN).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(plain, connectivity=8)
+    large = np.flatnonzero(stats[:, cv2.CC_STAT_AREA] >= TEXTURE_AREA)
+    large = large[large != 0]                                # 0번은 "무늬 있는 곳" 전체다
+    disparity[np.isin(labels, large)] = 0
     return disparity
 
 
@@ -371,6 +378,11 @@ def main():
     # 다른 컴퓨터로 옮기기 쉬운 형식: 16비트 PNG, 단위 0.05mm (값 20 = 1mm, 최대 3276mm). 0 = 구하지 못함
     S.save_image(out / "depth_16bit.png", np.clip(np.rint(depth * 20), 0, 65535).astype(np.uint16))
     S.save_image(out / "input.jpg", left_image)
+    # 계산 조건: 그림을 만드는 스크립트(make_depth_figures.py)가 깊이를 3차원 점으로 되돌릴 때 K 가 필요하다
+    info = {"cams": [left["name"], right["name"]], "K": left["K"].tolist(), "image_size": list(size), "scale": args.scale,
+            "zmin": args.zmin, "zmax": args.zmax, "baseline_mm": rect["baseline"], "focal_px": rect["focal"],
+            "filled_percent": 100 * float(found.mean())}
+    (out / "info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     S.save_image(out / "depth_color.png", colorize_depth(depth, args.zmin, args.zmax))
     d = result["disparity"]
     S.save_image(out / "disparity.png", np.where(d > 0, (d - d[d > 0].min()) / max(float(np.ptp(d[d > 0])), 1e-6) * 235 + 20, 0).astype(np.uint8))
