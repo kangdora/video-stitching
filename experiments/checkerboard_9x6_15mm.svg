@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="297.0mm" height="210.0mm" viewBox="0 0 297.0 210.0">
+<rect width="297.0" height="210.0" fill="white"/>
+<rect x="73.5" y="52.5" width="15.0" height="15.0" fill="black"/>
+<rect x="103.5" y="52.5" width="15.0" height="15.0" fill="black"/>
+<rect x="133.5" y="52.5" width="15.0" height="15.0" fill="black"/>
+<rect x="163.5" y="52.5" width="15.0" height="15.0" fill="black"/>
+<rect x="193.5" y="52.5" width="15.0" height="15.0" fill="black"/>
+<rect x="88.5" y="67.5" width="15.0" height="15.0" fill="black"/>
+<rect x="118.5" y="67.5" width="15.0" height="15.0" fill="black"/>
+<rect x="148.5" y="67.5" width="15.0" height="15.0" fill="black"/>
+<rect x="178.5" y="67.5" width="15.0" height="15.0" fill="black"/>
+<rect x="208.5" y="67.5" width="15.0" height="15.0" fill="black"/>
+<rect x="73.5" y="82.5" width="15.0" height="15.0" fill="black"/>
+<rect x="103.5" y="82.5" width="15.0" height="15.0" fill="black"/>
+<rect x="133.5" y="82.5" width="15.0" height="15.0" fill="black"/>
+<rect x="163.5" y="82.5" width="15.0" height="15.0" fill="black"/>
+<rect x="193.5" y="82.5" width="15.0" height="15.0" fill="black"/>
+<rect x="88.5" y="97.5" width="15.0" height="15.0" fill="black"/>
+<rect x="118.5" y="97.5" width="15.0" height="15.0" fill="black"/>
+<rect x="148.5" y="97.5" width="15.0" height="15.0" fill="black"/>
+<rect x="178.5" y="97.5" width="15.0" height="15.0" fill="black"/>
+<rect x="208.5" y="97.5" width="15.0" height="15.0" fill="black"/>
+<rect x="73.5" y="112.5" width="15.0" height="15.0" fill="black"/>
+<rect x="103.5" y="112.5" width="15.0" height="15.0" fill="black"/>
+<rect x="133.5" y="112.5" width="15.0" height="15.0" fill="black"/>
+<rect x="163.5" y="112.5" width="15.0" height="15.0" fill="black"/>
+<rect x="193.5" y="112.5" width="15.0" height="15.0" fill="black"/>
+<rect x="88.5" y="127.5" width="15.0" height="15.0" fill="black"/>
+<rect x="118.5" y="127.5" width="15.0" height="15.0" fill="black"/>
+<rect x="148.5" y="127.5" width="15.0" height="15.0" fill="black"/>
+<rect x="178.5" y="127.5" width="15.0" height="15.0" fill="black"/>
+<rect x="208.5" y="127.5" width="15.0" height="15.0" fill="black"/>
+<rect x="73.5" y="142.5" width="15.0" height="15.0" fill="black"/>
+<rect x="103.5" y="142.5" width="15.0" height="15.0" fill="black"/>
+<rect x="133.5" y="142.5" width="15.0" height="15.0" fill="black"/>
+<rect x="163.5" y="142.5" width="15.0" height="15.0" fill="black"/>
+<rect x="193.5" y="142.5" width="15.0" height="15.0" fill="black"/>
+<text x="73.5" y="165.5" font-size="4" font-family="sans-serif">checkerboard: inner corners 9 x 6, square 15 mm (print at 100%, then measure one square with a ruler)</text>
+</svg>
