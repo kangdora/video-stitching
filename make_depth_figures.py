@@ -146,7 +146,7 @@ def main():
     panels = [fit(image), fit(depth_picture), fit(rendering)]
     bar = color_bar(panels[1].shape[0], zmin, zmax)
     gap = np.full((panels[0].shape[0] + 46, 16, 3), 255, np.uint8)
-    figure = np.hstack([caption(panels[0], f"Input image ({info['cams'][0]}, 1 of 2)"), gap,
+    figure = np.hstack([caption(panels[0], f"Input image ({info['cams'][0]}, 1 of {len(info['cams'])})"), gap,
                         caption(np.hstack([panels[1], bar]), "Depth map (mm; red = near, black = no depth)"), gap,
                         caption(panels[2], f"3D rendering (rotated {args.yaw:.0f} deg)")])
     out = Path(args.out)
