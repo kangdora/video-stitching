@@ -31,3 +31,7 @@ output/*
 
 # 점 구름 파일: 수십 MB 라서 올리지 않는다 (make_depth_figures.py 로 다시 만들 수 있다)
 *.ply
+
+# 제출용 보고서 작성본: 행정 문서라 저장소에 올리지 않는다
+report/
+*.docx

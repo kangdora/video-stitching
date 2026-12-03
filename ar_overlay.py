@@ -295,9 +295,19 @@ def find_stitched_panel(frame: np.ndarray) -> tuple[int, int]:
     return start, frame.shape[1] - start
 
 
-def default_scene(scene: ArScene, layout: dict):
-    """기본 배치: 정육면체 하나와 도넛 하나를 가운데 카메라의 시야 밖(아래쪽과 오른쪽)에 놓는다."""
+def default_scene(scene: ArScene, layout: dict, objects: str | None = None):
+    """물체를 놓는다. objects 를 주지 않으면 정육면체 하나와 도넛 하나를 가운데 카메라의 시야 밖(아래쪽과 오른쪽)에 놓는다.
+
+    objects 형식: "종류:가로,세로:크기" 를 띄어쓰기로 나열. 가로·세로는 캔버스에서의 위치를 0~1 로 (0,0 = 왼쪽 위).
+                 예: "cube:0.22,0.80:62 torus:0.84,0.78:90"
+    """
     width, height = layout["canvas_size"]
+    if objects:
+        for item in objects.split():
+            kind, where, size = item.split(":")
+            fx, fy = (float(v) for v in where.split(","))
+            scene.add(kind, (width * fx, height * fy), size=float(size))
+        return
     scene.add("cube", (width * 0.36, height * 0.84), size=62)       # 아래쪽: 아랫줄 카메라들이 본 영역
     scene.add("torus", (width * 0.875, height * 0.55), size=90)     # 오른쪽: 오른쪽 줄 카메라들이 본 영역
 
@@ -312,6 +322,7 @@ def main():
     parser.add_argument("--focal-mm", type=float, default=FOCAL_MM)
     parser.add_argument("--pixel-um", type=float, default=2 * PIXEL_UM, help="이 영상의 픽셀 크기 µm (절반 크기 사본이면 4.8, 원본이면 2.4)")
     parser.add_argument("--annotate", action="store_true", help="가운데 카메라 한 대가 보는 범위를 점선으로 표시")
+    parser.add_argument("--objects", help='놓을 물체들 "종류:가로,세로:크기 ..." (가로·세로는 캔버스의 0~1 위치). 예: "cube:0.22,0.80:62 torus:0.84,0.78:90"')
     args = parser.parse_args()
 
     layout = json.loads(Path(args.layout).read_text(encoding="utf-8"))
@@ -325,7 +336,7 @@ def main():
         image = cv2.imdecode(np.fromfile(args.source, np.uint8), cv2.IMREAD_COLOR)
         camera = VirtualCamera.for_stitched(layout, focal, display_width=image.shape[1])
         scene = ArScene(camera, distance)
-        default_scene(scene, layout)
+        default_scene(scene, layout, args.objects)
         scene.draw(image, 0.0)
         if args.annotate:
             draw_single_camera_view(image, camera, layout)
@@ -343,7 +354,7 @@ def main():
     start, width = find_stitched_panel(frame)
     camera = VirtualCamera.for_stitched(layout, focal, display_width=width, offset=(start, 0.0))
     scene = ArScene(camera, distance)
-    default_scene(scene, layout)
+    default_scene(scene, layout, args.objects)
     out = Path(args.out or "output/figures/ar_video.mp4")
     out.parent.mkdir(parents=True, exist_ok=True)
     writer = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (frame.shape[1], frame.shape[0]))
