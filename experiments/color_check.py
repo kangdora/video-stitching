@@ -32,6 +32,9 @@ def main():
     parser = argparse.ArgumentParser(description="카메라별 색 배율 측정")
     parser.add_argument("folder")
     parser.add_argument("--json", help="결과를 저장할 파일")
+    parser.add_argument("--min-value", type=float, default=20.0,
+                        help="쓸 점의 가장 어두운 색 성분 하한 (판의 남색 띠처럼 한 성분이 어두운 곳을 쓰려면 낮춘다)")
+    parser.add_argument("--min-samples", type=int, default=200, help="쌍마다 필요한 최소 점 수")
     args = parser.parse_args()
 
     names, claimed, images = cr.load_set(Path(args.folder))
@@ -65,8 +68,10 @@ def main():
         ci = blur[i][pi_[:, 1].astype(int), pi_[:, 0].astype(int)]
         cj = cv2.remap(blur[j], pj_[:, 0:1], pj_[:, 1:2], cv2.INTER_LINEAR).reshape(-1, 3)
         gi = grad[i][pi_[:, 1].astype(int), pi_[:, 0].astype(int)]
-        ok = (ci.min(1) > 20) & (ci.max(1) < 245) & (cj.min(1) > 20) & (cj.max(1) < 245) & (gi < MAX_GRADIENT)
-        if ok.sum() < 200:
+        lo = args.min_value
+        ok = (ci.min(1) > lo) & (ci.max(1) < 245) & (cj.min(1) > lo) & (cj.max(1) < 245) & (gi < MAX_GRADIENT)
+        print(f"   쌍 {names[i]}-{names[j]}: 쓸 점 {int(ok.sum())}개" + ("  (부족 → 뺌)" if ok.sum() < args.min_samples else ""))
+        if ok.sum() < args.min_samples:
             continue
         samples.append((i, j, rho(pi_[ok, 0], pi_[ok, 1]), rho(pj_[ok, 0], pj_[ok, 1]), ci[ok], cj[ok]))
     if not samples:
@@ -93,6 +98,10 @@ def main():
     bright = (cv2.cvtColor(ref.astype(np.uint8), cv2.COLOR_BGR2GRAY) > np.percentile(gray[CENTER], 80)) & (grad[CENTER] < 1.5)
     white = ref[bright].mean(0) if bright.sum() > 100 else ref.reshape(-1, 3).mean(0)
 
+    used = {s[0] for s in samples} | {s[1] for s in samples}
+    missing = [names[k] for k in range(n) if k not in used]
+    if missing:
+        print(f"※ 이 카메라들은 쓸 점이 없어 배율을 못 구함(1.000 으로 표시): {', '.join(missing)}")
     print(f"사용한 쌍 {len(samples)}개, 점 {sum(len(s[2]) for s in samples)}개 (기준 = 가운데 카메라 {names[CENTER]})")
     print("카메라별 색 배율 (가운데 카메라 = 1.000)            색조:  R/G     B/G")
     out = {}

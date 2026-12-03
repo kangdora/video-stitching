@@ -1,63 +1,62 @@
 {
- "description": "카메라별 BalanceRatio (Red/Green/Blue). capture_hikrobot.py / live_stitch.py --profile 로 쓴다. 카메라에 저장(UserSetSave)하지 않고, 닫을 때 원래 값으로 되돌린다. 2차 보정: 1차 프로필로 찍은 세트(setC2)의 측정 배율로 한 번 더 나눔.",
- "made_from": "experiments\\real\\setC1\\color_gains_35ms.json",
+ "description": "카메라별 BalanceRatio (Red/Green/Blue). capture_hikrobot.py / live_stitch.py --profile 로 쓴다. 카메라에 저장(UserSetSave)하지 않고, 닫을 때 원래 값으로 되돌린다.",
+ "made_from": "experiments\\real\\setD\\color_gains_noprofile.json",
  "base_ratio": {
   "Red": 1686,
   "Green": 1024,
   "Blue": 1690
  },
  "white_balance": {
-  "Red": 1.0604408166334829,
+  "Red": 1.0627188765031994,
   "Green": 1.0,
-  "Blue": 1.1185098011469528
+  "Blue": 1.1196911852305669
  },
- "time": "2026-12-03T01:05:38",
+ "time": "2026-12-03T23:47:12",
  "cameras": {
   "00K90800439": {
-   "Red": 1796,
-   "Green": 1008,
-   "Blue": 1846
+   "Red": 1731,
+   "Green": 963,
+   "Blue": 1739
   },
   "00K90800440": {
-   "Red": 2137,
-   "Green": 1206,
-   "Blue": 2213
+   "Red": 2098,
+   "Green": 1171,
+   "Blue": 2123
   },
   "00K90800451": {
-   "Red": 2178,
-   "Green": 1227,
-   "Blue": 2291
+   "Red": 2188,
+   "Green": 1220,
+   "Blue": 2255
   },
   "00K90800456": {
-   "Red": 1668,
-   "Green": 952,
-   "Blue": 1752
+   "Red": 1672,
+   "Green": 954,
+   "Blue": 1755
   },
   "00K90800435": {
-   "Red": 1788,
+   "Red": 1792,
    "Green": 1024,
-   "Blue": 1890
+   "Blue": 1892
   },
   "00K90800437": {
-   "Red": 1968,
-   "Green": 1130,
-   "Blue": 2094
+   "Red": 1939,
+   "Green": 1112,
+   "Blue": 2070
   },
   "00K90800422": {
-   "Red": 1512,
-   "Green": 860,
-   "Blue": 1586
+   "Red": 1541,
+   "Green": 872,
+   "Blue": 1612
   },
   "00K90800447": {
-   "Red": 1536,
-   "Green": 884,
-   "Blue": 1641
+   "Red": 1498,
+   "Green": 859,
+   "Blue": 1597
   },
   "00K90800445": {
-   "Red": 1659,
-   "Green": 946,
-   "Blue": 1762
+   "Red": 1669,
+   "Green": 949,
+   "Blue": 1772
   }
- },
- "refined_with": "experiments/real/setC1/color_gains_after_profile.json"
+ }
 }
