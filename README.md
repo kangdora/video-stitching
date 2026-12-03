@@ -54,6 +54,9 @@ py -3.12 -m venv .venv
 | `capture_hikrobot.py` | HIKROBOT 카메라 9대 촬영 → `cam_행_열.png` 저장 |
 | `ar_overlay.py` | 스티칭된 영상 위에 가상 물체(정육면체, 고리)를 원근에 맞게 그린다 |
 | `ar_postprocess.py` | 녹화한 원본 9대 프레임으로 손의 두 겹을 없애고, 손에 가려지는 가상 공을 그린다 (후처리) |
+| `depth_calibrate.py`, `depth.py` | 과제 1-2: 체커보드로 카메라 2대를 보정하고, 평행화 → 시차 → 깊이 지도를 구한다 |
+| `depth_multi.py` | 과제 1-2: 1x4 의 여러 짝이 구한 깊이를 합쳐 2대와 비교한다. 결과는 `experiments/depth_1x4_results.md` |
+| `make_depth_data.py`, `make_depth_figures.py` | 정답 깊이가 있는 가짜 데이터, "입력 영상 / 깊이 지도 / 3D 렌더링" 그림 |
 | `calibration.json` | 캘리브레이션 결과 (자동 생성) |
 | `cameras.json` | 카메라 시리얼번호와 격자 위치의 대응 (촬영 스크립트가 초안 생성, 사람이 수정) |
 

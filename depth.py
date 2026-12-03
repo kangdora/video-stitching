@@ -143,9 +143,14 @@ def rectify_pair(left: dict, right: dict, size: tuple[int, int]) -> dict:
     """
     R = right["R"] @ left["R"].T
     T = (right["R"] @ (left["C"] - right["C"])).reshape(3, 1)   # OpenCV 는 세로 벡터(3x1)를 요구한다
-    # alpha=0: 평행화한 영상에 빈 곳(검은 테두리)이 없도록 조금 확대한다. CALIB_ZERO_DISPARITY: 두 영상의 중심을 같은 좌표에 둔다
+    # CALIB_ZERO_DISPARITY: 두 영상의 중심을 같은 좌표에 둔다.
+    # alpha=-1: 확대·축소를 하지 않는다(초점거리가 원래 값 그대로). 평행화하며 영상이 돌아간 만큼 가장자리에 검은 테두리가 생기는데,
+    #   그 테두리는 estimate_depth 에서 따로 가려낸다(seen_left, seen_right).
+    #   전에는 alpha=0(테두리가 안 보이게 확대)을 썼는데, 실제 1x4 리그의 가운데 쌍에서 문제가 됐다:
+    #   보정 결과 두 카메라가 앞뒤로 8mm 어긋나 있어서(간격 61mm 의 7.8도) 평행화가 영상을 그만큼 돌렸고,
+    #   테두리를 없애려고 3배나 확대하는 바람에 장면의 가장자리 일부만 계산됐다(깊이를 구한 픽셀 0.3%).
     R1, R2, P1, P2, Q, _, _ = cv2.stereoRectify(left["K"], left["dist"], right["K"], right["dist"], size, R, T,
-                                                flags=cv2.CALIB_ZERO_DISPARITY, alpha=0)
+                                                flags=cv2.CALIB_ZERO_DISPARITY, alpha=-1)
     # 평행화 지도: "새 영상의 픽셀 (x, y) 는 원래 영상의 어느 좌표에서 가져오는가" (왜곡 보정도 함께 들어간다)
     map_left = cv2.initUndistortRectifyMap(left["K"], left["dist"], R1, P1, size, cv2.CV_32FC1)
     map_right = cv2.initUndistortRectifyMap(right["K"], right["dist"], R2, P2, size, cv2.CV_32FC1)
@@ -159,17 +164,30 @@ def rectify_pair(left: dict, right: dict, size: tuple[int, int]) -> dict:
 # ═══════════════════════════════════════════════════════════════════════════
 
 def find_disparity(rect_left: np.ndarray, rect_right: np.ndarray, focal: float, baseline: float,
-                   zmin: float, zmax: float) -> np.ndarray:
+                   zmin: float, zmax: float, seen_left: np.ndarray | None = None, seen_right: np.ndarray | None = None) -> np.ndarray:
     """평행화한 두 영상에서 시차 지도를 구한다. 반환: [h, w] float32 (픽셀). 구하지 못한 곳은 0.
 
     탐색 범위: 깊이가 zmin~zmax 라면 시차는 f·B/zmax ~ f·B/zmin 이다. 그 범위만 찾는다.
     (우리 리그는 시차가 수백 픽셀이라, 0 부터 찾으면 쓸데없이 느리고 엉뚱한 짝을 고를 여지만 커진다.)
+
+    seen_left, seen_right: 평행화한 영상에서 "원래 영상의 내용이 있는 곳" [h, w] bool (평행화하며 생긴 검은 테두리가 아닌 곳).
+    주면 테두리에서 나온 짝을 버린다.
+
+    ── 간격이 넓은 쌍을 위한 처리 (오른쪽 영상을 미리 밀어 두기) ──
+    OpenCV 의 SGBM 은 왼쪽 영상의 x 열에서 시차 d_min ~ d_min+count 를 "모두" 시험할 수 있을 때만 계산한다.
+    즉 x < d_min + count 인 열은 통째로 버린다. 간격 60mm 쌍에서는 버리는 폭이 작지만,
+    간격 180mm 쌍(1x4 의 양 끝)은 d_min ≈ 990, count ≈ 350 이라 가로 1536픽셀 중 왼쪽 1340열을 버린다.
+    실제로 두 카메라가 함께 보는 폭은 약 490열인데 190열만 계산되는 셈이다.
+    해결: 시차는 어차피 d_min 이상이므로 오른쪽 영상을 d_min 픽셀만큼 미리 오른쪽으로 밀어 둔다.
+    그러면 찾을 시차는 0 ~ count 가 되고, 두 영상의 왼쪽에 count 열의 빈 여백을 붙이면 원래 영상의 모든 열이 계산 대상이 된다.
+    마지막에 d_min 을 다시 더한다. (짝이 오른쪽 영상의 바깥에 놓이는 픽셀, 즉 오른쪽 카메라에 안 보이는 곳은 따로 버린다.)
     """
     d_min = int(np.floor(focal * baseline / zmax))
     d_max = int(np.ceil(focal * baseline / zmin))
     count = int(np.ceil((d_max - d_min + 1) / 16) * 16)     # OpenCV 의 조건: 탐색 개수는 16의 배수
+    height, width = rect_left.shape[:2]
     matcher = cv2.StereoSGBM_create(
-        minDisparity=d_min, numDisparities=count, blockSize=BLOCK,
+        minDisparity=0, numDisparities=count, blockSize=BLOCK,
         P1=8 * 3 * BLOCK ** 2,        # 이웃과 시차가 1 다를 때의 벌점 (OpenCV 문서가 권하는 값. 3 = 색 채널 수)
         P2=32 * 3 * BLOCK ** 2,       # 이웃과 시차가 2 이상 다를 때의 벌점 (물체 경계에서 한 번 치르는 값)
         disp12MaxDiff=LR_MAX_DIFF, uniquenessRatio=UNIQUENESS,
@@ -180,9 +198,26 @@ def find_disparity(rect_left: np.ndarray, rect_right: np.ndarray, focal: float, 
     gain = rect_left.reshape(-1, 3).mean(axis=0) / np.maximum(rect_right.reshape(-1, 3).mean(axis=0), 1e-6)
     rect_right = np.clip(rect_right * gain, 0, 255).astype(np.uint8)
 
-    raw = matcher.compute(rect_left, rect_right)             # 정수형, 실제 시차의 16배 (1/16 픽셀 단위)
-    disparity = raw.astype(np.float32) / 16.0
-    disparity[raw < d_min * 16] = 0                          # 구하지 못한 픽셀은 (d_min − 1) 로 표시되어 나온다 → 0 으로
+    # 오른쪽 영상을 d_min 만큼 밀고(밀려 들어온 자리는 검정), 두 영상의 왼쪽에 count 열의 여백을 붙인다
+    moved = np.zeros_like(rect_right)
+    if d_min < width:
+        moved[:, d_min:] = rect_right[:, :width - d_min]
+    padded_left = cv2.copyMakeBorder(rect_left, 0, 0, count, 0, cv2.BORDER_CONSTANT, value=0)
+    padded_right = cv2.copyMakeBorder(moved, 0, 0, count, 0, cv2.BORDER_CONSTANT, value=0)
+    raw = matcher.compute(padded_left, padded_right)[:, count:]     # 정수형, (시차 − d_min) 의 16배 (1/16 픽셀 단위). 여백은 잘라 낸다
+    found = raw >= 0                                                # 구하지 못한 픽셀은 −16 (= 시차 −1) 로 나온다
+    disparity = np.where(found, raw.astype(np.float32) / 16.0 + d_min, 0).astype(np.float32)
+
+    # 짝이 놓인 자리(오른쪽 영상의 x − d)가 영상 밖이거나 평행화의 검은 테두리면 측정이 아니다 → 버린다
+    xs = np.arange(width, dtype=np.float32)[None, :]
+    match_x = np.rint(xs - disparity).astype(np.int32)
+    outside = found & (match_x < 0)
+    if seen_right is not None:
+        rows = np.arange(height)[:, None]
+        outside |= found & ~seen_right[rows, np.clip(match_x, 0, width - 1)]
+    if seen_left is not None:
+        outside |= ~seen_left
+    disparity[outside] = 0
 
     # 무늬가 없는 면은 어디와 비교해도 똑같이 닮아서 답을 정할 근거가 없다. SGM 은 그런 곳을 주변 값으로 메우는데,
     # 그 값은 측정이 아니라 추측이므로 버린다. 두 카메라가 좌우로 놓였으니 "가로 방향의 밝기 변화"가 있어야 짝을 찾을 수 있다.
@@ -234,10 +269,59 @@ def estimate_depth(left_image: np.ndarray, right_image: np.ndarray, left: dict, 
     rect = rectify_pair(left, right, size)
     rect_left = cv2.remap(left_image, *rect["map_left"], cv2.INTER_LINEAR)
     rect_right = cv2.remap(right_image, *rect["map_right"], cv2.INTER_LINEAR)
-    disparity = find_disparity(rect_left, rect_right, rect["focal"], rect["baseline"], zmin, zmax)
+    # 평행화한 영상에서 "원래 영상의 내용이 있는 곳": 온통 흰 그림을 똑같이 옮겨 보면 내용이 없는 테두리만 검게 남는다
+    full = np.full((size[1], size[0]), 255, np.uint8)
+    seen_left = cv2.remap(full, *rect["map_left"], cv2.INTER_NEAREST) > 0
+    seen_right = cv2.remap(full, *rect["map_right"], cv2.INTER_NEAREST) > 0
+    disparity = find_disparity(rect_left, rect_right, rect["focal"], rect["baseline"], zmin, zmax, seen_left, seen_right)
     depth, points = disparity_to_depth(disparity, rect, left, size)
     return {"depth": depth, "disparity": disparity, "points": points, "rect": rect,
             "rect_left": rect_left, "rect_right": rect_right}
+
+
+def estimate_depth_from(ref_image: np.ndarray, other_image: np.ndarray, ref: dict, other: dict, zmin: float, zmax: float) -> dict:
+    """기준 카메라(ref)의 영상 격자에 깊이 지도를 구한다. 짝 카메라(other)가 기준의 오른쪽에 있든 왼쪽에 있든 된다.
+
+    왜 필요한가: 카메라 여러 대의 결과를 합치려면(depth_multi.py) 모든 쌍의 깊이 지도가 "같은 카메라의 같은 픽셀"에 놓여야 한다.
+    1x4 에서 안쪽 카메라를 기준으로 삼으면 짝이 왼쪽에도 있고 오른쪽에도 있다.
+
+    짝이 오른쪽에 있으면 estimate_depth 그대로다. 짝이 왼쪽에 있으면(= 기준이 오른쪽 카메라) 이렇게 한다:
+      1. 평행화는 똑같이 한다 (왼쪽 = 짝, 오른쪽 = 기준).
+      2. 시차 찾기(SGBM)는 "왼쪽 영상의 픽셀마다" 답을 내도록 만들어져 있다. 두 영상을 좌우로 뒤집으면 왼쪽·오른쪽의 역할이 바뀌므로,
+         뒤집은 오른쪽 영상을 왼쪽 자리에, 뒤집은 왼쪽 영상을 오른쪽 자리에 넣으면 "오른쪽 영상의 픽셀마다"의 시차가 나온다.
+         (오른쪽 영상의 x_r 에 보이는 점은 왼쪽 영상의 x_r + d 에 있다. 뒤집으면 W−1−x_r 과 W−1−x_r−d 가 되어 SGBM 이 기대하는 꼴이 된다.)
+      3. 결과를 다시 뒤집고, 깊이 Z = f·B/d 를 평행화한 오른쪽 카메라 좌표의 점으로 만든 뒤 원래 기준 카메라의 방향으로 되돌린다.
+    """
+    size = (ref_image.shape[1], ref_image.shape[0])
+    if (other["R"] @ (ref["C"] - other["C"]))[0] < 0:                 # 짝 카메라의 좌표에서 본 기준 카메라가 왼쪽(x < 0)에 있다
+        return estimate_depth(ref_image, other_image, ref, other, zmin, zmax)
+
+    rect = rectify_pair(other, ref, size)                             # 왼쪽 = 짝, 오른쪽 = 기준
+    rect_left = cv2.remap(other_image, *rect["map_left"], cv2.INTER_LINEAR)
+    rect_right = cv2.remap(ref_image, *rect["map_right"], cv2.INTER_LINEAR)
+    full = np.full((size[1], size[0]), 255, np.uint8)
+    seen_left = cv2.remap(full, *rect["map_left"], cv2.INTER_NEAREST) > 0
+    seen_right = cv2.remap(full, *rect["map_right"], cv2.INTER_NEAREST) > 0
+
+    def mirror(image):
+        return np.ascontiguousarray(image[:, ::-1])                   # 좌우 뒤집기 (OpenCV 는 메모리가 이어진 배열을 요구한다)
+    disparity = mirror(find_disparity(mirror(rect_right), mirror(rect_left), rect["focal"], rect["baseline"], zmin, zmax,
+                                      mirror(seen_right), mirror(seen_left)))      # 평행화한 오른쪽(기준) 영상의 픽셀마다의 시차
+
+    # 시차 → 평행화한 오른쪽 카메라 좌표의 3차원 점. 평행화한 카메라의 내부 행렬은 P2 의 앞 3x3 이다.
+    focal, cx, cy = rect["P2"][0, 0], rect["P2"][0, 2], rect["P2"][1, 2]
+    valid = disparity > 0
+    z = np.where(valid, focal * rect["baseline"] / np.maximum(disparity, 1e-6), 0)
+    xs, ys = np.meshgrid(np.arange(size[0], dtype=np.float64), np.arange(size[1], dtype=np.float64))
+    points = np.dstack([(xs - cx) * z / focal, (ys - cy) * z / focal, z]).astype(np.float32)
+    original = points @ rect["R2"].astype(np.float32)                 # 평행화가 돌린 만큼(R2) 되돌린다: R2ᵀ·X 를 행벡터 꼴로
+    z_rect = np.where(valid, original[..., 2], 0).astype(np.float32)
+    # 원래 기준 영상의 픽셀 → 평행화한 영상의 좌표 (disparity_to_depth 의 3번과 같은 일)
+    u, v = np.meshgrid(np.arange(size[0], dtype=np.float32), np.arange(size[1], dtype=np.float32))
+    pixels = np.stack([u.ravel(), v.ravel()], axis=1).reshape(-1, 1, 2)
+    moved = cv2.undistortPoints(pixels, ref["K"], ref["dist"], R=rect["R2"], P=rect["P2"][:, :3]).reshape(size[1], size[0], 2)
+    depth = cv2.remap(z_rect, moved[..., 0], moved[..., 1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    return {"depth": depth, "disparity": disparity, "points": points, "rect": rect, "rect_left": rect_left, "rect_right": rect_right}
 
 
 # ═══════════════════════════════════════════════════════════════════════════
