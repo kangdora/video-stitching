@@ -164,7 +164,54 @@ def make_stitcher(calibration, reference_frames, frame_width, args):
     stitcher = FastStitcher(layout, reference_frames, args.blend, args.width, input_scale, "cpu",
                             equalize=not getattr(args, "no_equalize", False), soften=args.soften)
     print(f"   준비 {time.time() - start:.1f}초, 출력 {stitcher.size[0]}x{stitcher.size[1]}, input_scale {input_scale:.3f}", flush=True)
+    stitcher.layout, stitcher.calibration = layout, calibration      # 가상 물체(--ar)가 캔버스 좌표·판까지의 거리를 구하는 데 쓴다
     return stitcher
+
+
+class LiveAR:
+    """실시간 스티칭 화면에 가상 물체 하나를 띄운다 (ar_overlay.py 의 가상 카메라·물체를 그대로 쓴다).
+
+    손(살색)이 물체가 보이는 자리에 들어오면 "잡은" 것으로 보고 물체 둘레를 빛나게 하고 빨리 돌린다.
+    ※ 실제 손이 가상 물체를 가리지는 못한다(프레임마다 깊이를 구하지 않으므로). 물체는 늘 손 위에 그려진다.
+    """
+
+    SKIN_FRACTION = 0.12        # 물체 둘레 원 안에서 살색 화소가 이 비율을 넘으면 "닿음"
+
+    def __init__(self, stitcher, args):
+        import ar_overlay as AR
+        layout, calibration = stitcher.layout, stitcher.calibration
+        pixel_um = AR.PIXEL_UM * 3072 / calibration["image_size"][0]     # 캘리브레이션 영상의 픽셀 크기
+        focal = AR.FOCAL_MM / (pixel_um / 1000.0)
+        self.camera = AR.VirtualCamera.for_stitched(layout, focal, display_width=stitcher.size[0])
+        self.plane = AR.plane_distance(calibration, focal)
+        self.scene = AR.ArScene(self.camera, self.plane)
+        fx, fy = (float(v) for v in args.ar_pos.split(","))
+        width, height = layout["canvas_size"]
+        self.scene.add(args.ar_object, (width * fx, height * fy), size=args.ar_size, lift=args.ar_lift)
+        item = self.scene.objects[0]
+        self.base_spin = item["spin"]
+        u, v = self.camera.project(item["position"][None])[0]
+        self.center = (int(u), int(v))
+        self.radius = int(focal * args.ar_size / item["position"][2] * self.camera.scale * 0.9) + 8
+        self.touched = False
+        print(f"[AR] 판까지 {self.plane:.0f}mm, 물체 {args.ar_object} {args.ar_size:g}mm, 판 앞 "
+              f"{args.ar_size if args.ar_lift is None else args.ar_lift:g}mm, 화면 위치 {self.center}, 반지름 {self.radius}px", flush=True)
+
+    def draw(self, image: np.ndarray, t: float):
+        x, y, r = *self.center, self.radius
+        y0, y1, x0, x1 = max(0, y - r), min(image.shape[0], y + r), max(0, x - r), min(image.shape[1], x + r)
+        hsv = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
+        skin = (hsv[..., 2] > 60) & (hsv[..., 1] > 35) & (hsv[..., 0] < 25)
+        disk = np.zeros(skin.shape, np.uint8)
+        cv2.circle(disk, (x - x0, y - y0), r, 1, -1)
+        fraction = float((skin & (disk > 0)).sum()) / max(int(disk.sum()), 1)
+        self.touched = fraction > self.SKIN_FRACTION
+        self.scene.objects[0]["spin"] = self.base_spin * (5.0 if self.touched else 1.0)
+        if self.touched:      # 잡았을 때: 물체 둘레에 빛나는 고리
+            glow = image.copy()
+            cv2.circle(glow, (x, y), int(r * 1.05), (80, 255, 120), max(6, r // 6), cv2.LINE_AA)
+            cv2.addWeighted(glow, 0.55, image, 0.45, 0, dst=image)
+        self.scene.draw(image, t)
 
 
 def calibrate_now(frames, out_dir: Path):
@@ -212,6 +259,12 @@ def main():
                              "보정을 쓰려면 기준 프레임이 실시간과 같은 노출·조리개로 찍힌 지금 장면이어야 한다")
     parser.add_argument("--stitched-only", action="store_true",
                         help="스티칭 결과만 띄운다 (기본은 결과물 1 화면: 왼쪽 원본 9장 3x3 | 오른쪽 스티칭 결과)")
+    parser.add_argument("--ar", action="store_true",
+                        help="스티칭 결과에 가상 물체 하나를 띄운다 (ar_overlay.py). 손이 닿으면 물체 둘레가 빛나고 빨리 돈다")
+    parser.add_argument("--ar-object", default="cube", choices=["cube", "torus"], help="가상 물체 모양")
+    parser.add_argument("--ar-size", type=float, default=70.0, help="가상 물체 크기 mm (정육면체 한 변 / 도넛 바깥지름)")
+    parser.add_argument("--ar-pos", default="0.5,0.5", help="물체 위치: 스티칭 화면의 가로,세로 비율 (0.5,0.5 = 가운데)")
+    parser.add_argument("--ar-lift", type=float, help="판 앞으로 띄우는 거리 mm (기본: 물체 크기)")
     parser.add_argument("--sdk-path")
     parser.add_argument("--profile", help="카메라별 색 비율 프로필(JSON). 9대의 색·밝기를 카메라 안에서 맞춘다")
     args = parser.parse_args()
@@ -258,6 +311,8 @@ def main():
             reference = [S.read_first_frame(p) for p in S.find_camera_files(args.reference)]
             S.check_frame_size(reference[0], calibration)
         stitcher = make_stitcher(calibration, reference, frame_w, args)
+        ar = LiveAR(stitcher, args) if args.ar else None
+        ar_start = time.time()
         grabber.pause_event.clear()
 
         window = "live stitch  (q: quit  c: recalibrate  v: record)"
@@ -287,6 +342,9 @@ def main():
 
             t1 = time.perf_counter()
             panorama = stitcher.stitch(frames)
+            if ar is not None:
+                panorama = panorama.copy()           # 합성기 안의 버퍼를 건드리지 않게
+                ar.draw(panorama, time.time() - ar_start)
             t2 = time.perf_counter()
             # 결과물 1 화면: 왼쪽 원본 9장(3x3, 보정 전 그대로) | 오른쪽 스티칭 결과
             canvas = panorama if args.stitched_only else side_by_side(frames, panorama)
@@ -352,6 +410,7 @@ def main():
                     grabber.pause_event.set()
                     calibration = calibrate_now(frames, run_dir / datetime.now().strftime("recal_%H%M%S"))
                     stitcher = make_stitcher(calibration, frames, frames[0].shape[1], args)
+                    ar = LiveAR(stitcher, args) if args.ar else None
                     grabber.pause_event.clear()
                 if key == ord("v"):
                     if writer is None:
