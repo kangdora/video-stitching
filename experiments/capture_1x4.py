@@ -7,6 +7,7 @@ experiments/capture_1x4.py — 1x4 리그 깊이 촬영 도구 (계획: experime
 누적해서 보여 준다(쌍마다 12장 이상, 그중 절반 이상 기울인 것이 목표 → 채우면 초록).
 
     스페이스 : 4대를 같은 순간에 찍어 저장 (--burst N 이면 연달아 N 장: P0x5 처럼 건드리지 않고 여러 장)
+               --delay 초 를 주면 스페이스 뒤 그만큼 기다렸다 찍는다(손을 빼고 물러날 시간). 기다리는 중 스페이스 = 취소
     [ / ]    : 노출 줄이기 / 늘리기 (계획: 세트 사이에 값을 바꾸지 않는다. 바꾸면 기록에 남는다)
     q, Esc   : 끝내기 — 카메라 설정은 원래 값으로 되돌린다
 
@@ -68,6 +69,17 @@ def pair_stats(shots: list[dict], names: list[str]) -> dict:
     return stats
 
 
+def draw_countdown(view, left):
+    """--delay 로 기다리는 동안 남은 초를 화면 가운데에 크게 그린다."""
+    h, w = view.shape[:2]
+    text = str(max(0, int(np.ceil(left))))
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 6, 14)
+    org = ((w - tw) // 2, (h + th) // 2 - 40)
+    cv2.putText(view, text, org, cv2.FONT_HERSHEY_SIMPLEX, 6, (0, 0, 0), 24)
+    cv2.putText(view, text, org, cv2.FONT_HERSHEY_SIMPLEX, 6, (0, 0, 255), 14)
+    cv2.putText(view, "SAVE IN (space: cancel)", (w // 2 - 190, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+
+
 def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst):
     tiles = []
     for im, name in zip(images, names):
@@ -114,6 +126,7 @@ def main():
     parser.add_argument("--square-mm", type=float, default=8.0, help="칸 한 변 mm (기울기 표시용. 보정에는 실측값을 따로 준다)")
     parser.add_argument("--focal-px", type=float, default=10708.0, help="공칭 초점거리 px (기울기 표시용)")
     parser.add_argument("--burst", type=int, default=1, help="스페이스 한 번에 연달아 찍을 장 수")
+    parser.add_argument("--delay", type=float, default=0.0, help="스페이스를 누르고 몇 초 뒤에 찍을지 (기다리는 중 스페이스 = 취소)")
     parser.add_argument("--exposure-us", type=float, default=72000.0)
     parser.add_argument("--gain-db", type=float, default=0.0)
     parser.add_argument("--profile", default=str(ROOT / "experiments" / "camera_profile.json"))
@@ -140,7 +153,7 @@ def main():
     cam_args = types.SimpleNamespace(trigger="software", trigger_line="Line2", exposure_us=args.exposure_us,
                                      gain_db=args.gain_db, timeout_ms=args.timeout_ms, profile_data=profile)
     session = {"start": datetime.now().isoformat(timespec="seconds"), "desc": args.desc, "measure": args.measure,
-               "note": args.note, "exposure_us": args.exposure_us, "gain_db": args.gain_db,
+               "note": args.note, "exposure_us": args.exposure_us, "gain_db": args.gain_db, "delay_s": args.delay,
                "cameras": [{"name": n, "serial": s, "position": rc, "balance_ratio": (profile or {}).get(s)}
                            for n, (s, rc) in zip(names, order)],
                "pixel_format": "BayerRG8 → OpenCV COLOR_BayerRGGB2BGR, 8비트 BGR PNG",
@@ -157,7 +170,8 @@ def main():
             cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1)
         except Exception:
             pass
-        print(f"[{args.set_name}] 스페이스 = 4대 저장(burst {args.burst}), [ ] = 노출, q = 끝. 저장 → {out}", flush=True)
+        delay_txt = f", 스페이스 {args.delay:.0f}초 뒤 저장(다시 스페이스 = 취소)" if args.delay > 0 else ""
+        print(f"[{args.set_name}] 스페이스 = 4대 저장(burst {args.burst}{delay_txt}), [ ] = 노출, q = 끝. 저장 → {out}", flush=True)
 
         def detect(images, robust=False):
             """미리보기는 빠른 검출만(robust=False), 저장한 장은 느려도 정밀하게(robust=True). 4대를 동시에 처리한다."""
@@ -170,11 +184,14 @@ def main():
             return found, tilts
 
         sized = False
+        save_at = None                    # --delay: 저장할 시각 (None = 기다리는 중 아님)
         while True:
             images = grab(mv, cams, args.timeout_ms)
             found, tilts = detect(images)
             stats = pair_stats(record["shots"], names)
             view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst)
+            if save_at is not None:
+                draw_countdown(view, save_at - time.time())
             cv2.imshow(WINDOW, view)
             if not sized:                 # 처음 한 번: 창을 화면 폭(1900px 이내)에 맞춘 크기로 (기본 창은 아주 작게 뜬다)
                 scale = min(1.0, 1900 / view.shape[1])
@@ -189,7 +206,20 @@ def main():
                     check(cam.MV_CC_SetFloatValue("ExposureTime", exposure), "노출 바꾸기")
                 session.setdefault("exposure_changes", []).append({"time": datetime.now().isoformat(timespec="seconds"), "exposure_us": exposure})
                 print(f"   노출 {exposure / 1000:.1f} ms (기록에 남김)", flush=True)
+            trigger = False
             if key == ord(" "):
+                if args.delay <= 0:
+                    trigger = True
+                elif save_at is None:
+                    save_at = time.time() + args.delay
+                    print(f"   {args.delay:.0f}초 뒤 저장 (다시 스페이스 = 취소)", flush=True)
+                else:
+                    save_at = None
+                    print("   취소", flush=True)
+            if save_at is not None and time.time() >= save_at:
+                save_at = None
+                trigger = True
+            if trigger:
                 for _ in range(args.burst):
                     started = time.time()
                     shot_images = grab(mv, cams, args.timeout_ms)          # 4대를 같은 순간에

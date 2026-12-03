@@ -12,6 +12,7 @@ echo    P-50   : 판 50mm 앞 / P+50 : 50mm 뒤
 echo    T      : 판 + 두께 아는 상자 + ArUco
 echo    S1, S2 : 장면 / K_end : 체커보드 5장 (마지막 확인)
 echo  화면에서:  스페이스 = 저장,  [ ] = 노출,  q = 끝
+echo            K 말고는 스페이스를 누르고 10초 뒤에 찍힘 (다시 스페이스 = 취소)
 echo  저장 위치: data\depth_1x4\세트이름\shot_번호\
 echo ============================================================
 set NAME=
@@ -24,6 +25,7 @@ set /p MEAS=자로 잰 값 (예: 줄자=920mm; 상자 두께=45mm, 없으면 엔터):
 set OPTS=--no-board
 if /i "%NAME:~0,1%"=="K" set OPTS=
 if /i "%NAME:~0,1%"=="P" set OPTS=--no-board --burst 5
+if /i not "%NAME:~0,1%"=="K" set OPTS=%OPTS% --delay 10
 
 py -3.12 experiments\capture_1x4.py %NAME% %OPTS% --desc "%DESC%" --measure "%MEAS%"
 
