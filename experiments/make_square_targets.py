@@ -130,6 +130,8 @@ def main():
     parser.add_argument("--size", type=float, default=40.0, help="정사각형 한 변 mm")
     parser.add_argument("--gap", type=float, default=20.0, help="정사각형 사이 간격 mm")
     parser.add_argument("--count", type=int, default=4, help="정사각형 개수")
+    parser.add_argument("--print-scale", type=float, default=1.0,
+                        help="이 프린터가 실제로 찍는 배율 (예: 0.96). 쪽 전체를 1/배율 만큼 미리 키워서, 인쇄하면 적힌 치수대로 나오게 한다")
     args = parser.parse_args()
 
     total = args.count * args.size + (args.count - 1) * args.gap
@@ -157,6 +159,16 @@ def main():
     frame(second, f"Solid squares, side {args.size:g} mm", args.size, args.gap, positions, top)
     for x in positions:
         second.rect(x, top, args.size, args.size, 0.0)
+
+    if args.print_scale != 1.0:
+        # 쪽 가운데를 중심으로 전체를 s 배 키운다 (PDF 변환 행렬 cm). 글자·선·사각형이 모두 같이 커진다.
+        # 2026-12-03: 이 PC → PDF → 연구실 프린터 경로로 체커보드를 "100%" 인쇄했더니 96%(150mm → 144mm)로 나왔다.
+        s = 1.0 / args.print_scale
+        cx, cy = PAGE_W * MM / 2, PAGE_H * MM / 2
+        for page in (first, second):
+            page.text(15, 26, f"Pre-enlarged x{s:.4f} for a printer that prints at {args.print_scale * 100:g}%. "
+                              "Print exactly as before; sizes then come out as labeled.", 8)
+            page.ops = [f"q {s:.6f} 0 0 {s:.6f} {(1 - s) * cx:.3f} {(1 - s) * cy:.3f} cm"] + page.ops + ["Q"]
 
     write_pdf(Path(args.out), [first, second])
     print(f"저장 → {args.out}  (A4 가로 2쪽: 1쪽 ArUco 표식 {args.count}개, 2쪽 검은 정사각형 {args.count}개, 한 변 {args.size:g}mm, 중심 간격 {args.size + args.gap:g}mm)")
