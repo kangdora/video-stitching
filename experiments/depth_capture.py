@@ -65,7 +65,33 @@ def find_board(image: np.ndarray, board: tuple[int, int]):
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
     flags = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK
     found, corners = cv2.findChessboardCorners(gray, board, flags)
-    return corners / PREVIEW_SCALE if found else None
+    if not found:
+        # 흐리거나(초점 밖) 어두울 때 더 잘 찾는 방법으로 한 번 더 (조금 느리다)
+        found, corners = cv2.findChessboardCornersSB(gray, board, cv2.CALIB_CB_NORMALIZE_IMAGE)
+    return corners.reshape(-1, 1, 2) / PREVIEW_SCALE if found else None
+
+
+# 두 카메라가 함께 보는 범위 (가로로 이웃한 쌍, 거리 1.1m 기준).
+# 이웃 간격 105mm, 초점거리 약 10417px(25mm / 2.4µm) → 1.1m 에서 두 영상은 가로로 약 994px 어긋난다.
+# 왼쪽 카메라에서는 x ≥ 994, 오른쪽 카메라에서는 x ≤ 3072 - 994 인 곳이 함께 보이는 곳이다(1.0m 면 1094, 1.2m 면 911).
+OVERLAP_SHIFT = {1.0: 1094, 1.1: 994, 1.2: 911}
+
+
+def draw_overlap(small, side: str):
+    """미리보기에 함께 보는 범위의 경계선을 그린다. side = 'left'(왼쪽 카메라) 또는 'right'."""
+    w = small.shape[1] / PREVIEW_SCALE
+    for z, shift in OVERLAP_SHIFT.items():
+        x = shift if side == "left" else w - shift
+        xs = int(x * PREVIEW_SCALE)
+        thick = 3 if z == 1.1 else 1
+        cv2.line(small, (xs, 40), (xs, small.shape[0] - 40), (0, 255, 255), thick)
+    label_x = int((OVERLAP_SHIFT[1.1] if side == "left" else 8 / PREVIEW_SCALE) * PREVIEW_SCALE) + 6
+    cv2.putText(small, "put the whole board on this side" if side == "left" else "", (label_x, 64),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+    if side == "right":
+        xr = int((w - OVERLAP_SHIFT[1.1]) * PREVIEW_SCALE)
+        cv2.putText(small, "put the whole board on this side", (max(6, xr - 270), 64), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                    (0, 255, 255), 1)
 
 
 def brightness(image: np.ndarray) -> tuple[float, float]:
@@ -74,9 +100,11 @@ def brightness(image: np.ndarray) -> tuple[float, float]:
     return float(np.percentile(sub, 99)), float((sub >= 254).any(axis=2).mean() * 100)
 
 
-def tile(image, name, corners, board, show_board, exposure_ms):
+def tile(image, name, corners, board, show_board, exposure_ms, side=None):
     small = cv2.resize(image, None, fx=PREVIEW_SCALE, fy=PREVIEW_SCALE, interpolation=cv2.INTER_AREA)
     p99, clip = brightness(image)
+    if side:
+        draw_overlap(small, side)
     if show_board:
         if corners is not None:
             cv2.drawChessboardCorners(small, board, (corners * PREVIEW_SCALE).astype(np.float32), True)
@@ -86,8 +114,9 @@ def tile(image, name, corners, board, show_board, exposure_ms):
     else:
         color, status = (255, 255, 255), ""
     cv2.putText(small, f"{name}  {status}", (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
-    cv2.putText(small, f"exposure {exposure_ms:.0f} ms   p99 {p99:.0f}   clip {clip:.2f}%", (12, small.shape[0] - 14),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255) if clip > 0.1 else (255, 255, 255), 2)
+    hint = "  TOO DARK: press ]" if p99 < 60 else ("  TOO BRIGHT: press [" if clip > 0.1 else "")
+    cv2.putText(small, f"exposure {exposure_ms:.0f} ms   p99 {p99:.0f}   clip {clip:.2f}%{hint}", (12, small.shape[0] - 14),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255) if hint else (255, 255, 255), 2)
     return small
 
 
@@ -132,8 +161,11 @@ def main():
         while True:
             images = grab(mv, [cams[p] for p in pair], args.timeout_ms)
             found = [None if args.no_board else find_board(im, board) for im in images]
-            view = np.hstack([tile(im, f"cam_{p[0]}_{p[1]}", c, board, not args.no_board, exposure / 1000)
-                              for im, p, c in zip(images, pair, found)])
+            # 가로로 이웃한 쌍(같은 행, 열이 1 차이)이면 함께 보는 범위의 경계선을 그린다
+            horizontal = pair[0][0] == pair[1][0] and pair[1][1] - pair[0][1] == 1
+            sides = ["left", "right"] if horizontal else [None, None]
+            view = np.hstack([tile(im, f"cam_{p[0]}_{p[1]}", c, board, not args.no_board, exposure / 1000, side)
+                              for im, p, c, side in zip(images, pair, found, sides)])
             cv2.putText(view, f"saved {len(log['shots'])}", (view.shape[1] - 170, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
                         (0, 255, 255), 2)
             cv2.imshow(WINDOW, view)
