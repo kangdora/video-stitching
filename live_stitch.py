@@ -168,6 +168,14 @@ def make_stitcher(calibration, reference_frames, frame_width, args):
     return stitcher
 
 
+def skin_mask(bgr: np.ndarray) -> np.ndarray:
+    """살색 화소. 2026-12-03 손 녹화(021834)의 살색: H 10~15, S 83~138, V 64~167.
+    판의 주황 줄(H 12~14, S 중간값 178)과 색상이 같아서 채도 150 미만으로 가른다."""
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    mask = (hsv[..., 0] < 25) & (hsv[..., 1] > 40) & (hsv[..., 1] < 150) & (hsv[..., 2] > 60)
+    return cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
+
+
 class LiveAR:
     """실시간 스티칭 화면에 가상 물체 하나를 띄운다 (ar_overlay.py 의 가상 카메라·물체를 그대로 쓴다).
 
@@ -194,24 +202,34 @@ class LiveAR:
         self.center = (int(u), int(v))
         self.radius = int(focal * args.ar_size / item["position"][2] * self.camera.scale * 0.9) + 8
         self.touched = False
+        self.occlude = bool(getattr(args, "ar_occlude", False))
         print(f"[AR] 판까지 {self.plane:.0f}mm, 물체 {args.ar_object} {args.ar_size:g}mm, 판 앞 "
               f"{args.ar_size if args.ar_lift is None else args.ar_lift:g}mm, 화면 위치 {self.center}, 반지름 {self.radius}px", flush=True)
 
     def draw(self, image: np.ndarray, t: float):
         x, y, r = *self.center, self.radius
         y0, y1, x0, x1 = max(0, y - r), min(image.shape[0], y + r), max(0, x - r), min(image.shape[1], x + r)
-        hsv = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
-        skin = (hsv[..., 2] > 60) & (hsv[..., 1] > 35) & (hsv[..., 0] < 25)
+        skin = skin_mask(image[y0:y1, x0:x1])
         disk = np.zeros(skin.shape, np.uint8)
         cv2.circle(disk, (x - x0, y - y0), r, 1, -1)
         fraction = float((skin & (disk > 0)).sum()) / max(int(disk.sum()), 1)
         self.touched = fraction > self.SKIN_FRACTION
         self.scene.objects[0]["spin"] = self.base_spin * (5.0 if self.touched else 1.0)
-        if self.touched:      # 잡았을 때: 물체 둘레에 빛나는 고리
+        if self.occlude:      # 그리기 전의 손 부분을 기억해 둔다 (물체 그림자가 떨어지는 오른쪽 아래까지 넉넉히)
+            m = int(r * 1.6)
+            ry0, ry1, rx0, rx1 = max(0, y - m), min(image.shape[0], y + m), max(0, x - m), min(image.shape[1], x + m)
+            before = image[ry0:ry1, rx0:rx1].copy()
+            hand = skin_mask(before)
+        if self.touched:      # 손이 닿았을 때: 물체 둘레에 빛나는 고리
             glow = image.copy()
             cv2.circle(glow, (x, y), int(r * 1.05), (80, 255, 120), max(6, r // 6), cv2.LINE_AA)
             cv2.addWeighted(glow, 0.55, image, 0.45, 0, dst=image)
         self.scene.draw(image, t)
+        if self.occlude:
+            # 눈속임 가림(--ar-occlude): 살색 화소에는 물체를 그리지 않아 손이 물체 앞에 있는 것처럼 보이게 한다.
+            # 깊이를 잰 가림이 아니라 "손은 늘 물체 앞에 있다"고 가정한 것이다.
+            region = image[ry0:ry1, rx0:rx1]
+            region[hand] = before[hand]
 
 
 def calibrate_now(frames, out_dir: Path):
@@ -265,6 +283,8 @@ def main():
     parser.add_argument("--ar-size", type=float, default=70.0, help="가상 물체 크기 mm (정육면체 한 변 / 도넛 바깥지름)")
     parser.add_argument("--ar-pos", default="0.5,0.5", help="물체 위치: 스티칭 화면의 가로,세로 비율 (0.5,0.5 = 가운데)")
     parser.add_argument("--ar-lift", type=float, help="판 앞으로 띄우는 거리 mm (기본: 물체 크기)")
+    parser.add_argument("--ar-occlude", action="store_true",
+                        help="손(살색)이 있는 화소에는 물체를 그리지 않아 손이 물체 앞에 있는 것처럼 보이게 한다 (깊이를 쓴 가림이 아니라 손은 늘 앞에 있다고 가정한 눈속임)")
     parser.add_argument("--sdk-path")
     parser.add_argument("--profile", help="카메라별 색 비율 프로필(JSON). 9대의 색·밝기를 카메라 안에서 맞춘다")
     args = parser.parse_args()
