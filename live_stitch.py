@@ -176,6 +176,34 @@ def skin_mask(bgr: np.ndarray) -> np.ndarray:
     return cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
 
 
+def make_sphere(diameter: float, around: int = 22, rings: int = 11, color=(40, 150, 255)):
+    """공(구) 모양. ar_overlay 의 정육면체·도넛과 같은 형식 (꼭짓점, 면, 면 색). 면은 바깥에서 볼 때 반시계 방향."""
+    r = diameter / 2
+    top, bottom = [0.0, -r, 0.0], [0.0, r, 0.0]
+    vertices = [top]
+    for i in range(1, rings):
+        theta = np.pi * i / rings
+        for j in range(around):
+            phi = 2 * np.pi * j / around
+            vertices.append([r * np.sin(theta) * np.cos(phi), -r * np.cos(theta), r * np.sin(theta) * np.sin(phi)])
+    vertices.append(bottom)
+    vertices = np.array(vertices, np.float64)
+    idx = lambda i, j: 1 + (i - 1) * around + (j % around)
+    faces = []
+    for j in range(around):
+        faces.append([0, idx(1, j + 1), idx(1, j)])                          # 위쪽 꼭대기 삼각형
+        faces.append([len(vertices) - 1, idx(rings - 1, j), idx(rings - 1, j + 1)])   # 아래쪽 꼭대기 삼각형
+    for i in range(1, rings - 1):
+        for j in range(around):
+            faces.append([idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j)])
+    fixed = []
+    for face in faces:                       # 바깥쪽을 향하도록 방향을 맞춘다 (뒷면 제거가 바깥 방향을 기준으로 하므로)
+        c = vertices[face]
+        normal = np.cross(c[1] - c[0], c[2] - c[0])
+        fixed.append(face if normal @ c.mean(axis=0) > 0 else face[::-1])
+    return vertices, fixed, [color] * len(fixed)
+
+
 class LiveAR:
     """실시간 스티칭 화면에 가상 물체 하나를 띄운다 (ar_overlay.py 의 가상 카메라·물체를 그대로 쓴다).
 
@@ -195,12 +223,21 @@ class LiveAR:
         self.scene = AR.ArScene(self.camera, self.plane)
         fx, fy = (float(v) for v in args.ar_pos.split(","))
         width, height = layout["canvas_size"]
-        self.scene.add(args.ar_object, (width * fx, height * fy), size=args.ar_size, lift=args.ar_lift)
+        if args.ar_object == "sphere":       # 공: 돌지 않고, 손이 닿으면 색이 바뀐다
+            lift = args.ar_size if args.ar_lift is None else args.ar_lift
+            position = self.camera.unproject((width * fx, height * fy), self.plane - lift)
+            self.sphere_colors = (make_sphere(args.ar_size)[2], make_sphere(args.ar_size, color=(90, 230, 90))[2])
+            self.scene.objects.append({"mesh": make_sphere(args.ar_size), "position": position, "spin": 0.0, "kind": "sphere"})
+        else:
+            self.scene.add(args.ar_object, (width * fx, height * fy), size=args.ar_size, lift=args.ar_lift)
         item = self.scene.objects[0]
         self.base_spin = item["spin"]
         u, v = self.camera.project(item["position"][None])[0]
         self.center = (int(u), int(v))
         self.radius = int(focal * args.ar_size / item["position"][2] * self.camera.scale * 0.9) + 8
+        # 고리 반지름: 공은 화면에 보이는 반지름의 1.3배, 다른 물체는 판정 원과 같게
+        self.ring = (int(focal * args.ar_size / 2 / item['position'][2] * self.camera.scale * 1.3) + 6
+                     if args.ar_object == 'sphere' else int(self.radius * 1.05))
         self.touched = False
         self.occlude = bool(getattr(args, "ar_occlude", False))
         print(f"[AR] 판까지 {self.plane:.0f}mm, 물체 {args.ar_object} {args.ar_size:g}mm, 판 앞 "
@@ -215,15 +252,21 @@ class LiveAR:
         fraction = float((skin & (disk > 0)).sum()) / max(int(disk.sum()), 1)
         self.touched = fraction > self.SKIN_FRACTION
         self.scene.objects[0]["spin"] = self.base_spin * (5.0 if self.touched else 1.0)
+        if self.scene.objects[0]["kind"] == "sphere":
+            v, f, _ = self.scene.objects[0]["mesh"]
+            self.scene.objects[0]["mesh"] = (v, f, self.sphere_colors[1 if self.touched else 0])
         if self.occlude:      # 그리기 전의 손 부분을 기억해 둔다 (물체 그림자가 떨어지는 오른쪽 아래까지 넉넉히)
             m = int(r * 1.6)
             ry0, ry1, rx0, rx1 = max(0, y - m), min(image.shape[0], y + m), max(0, x - m), min(image.shape[1], x + m)
             before = image[ry0:ry1, rx0:rx1].copy()
             hand = skin_mask(before)
         if self.touched:      # 손이 닿았을 때: 물체 둘레에 빛나는 고리
-            glow = image.copy()
-            cv2.circle(glow, (x, y), int(r * 1.05), (80, 255, 120), max(6, r // 6), cv2.LINE_AA)
-            cv2.addWeighted(glow, 0.55, image, 0.45, 0, dst=image)
+            g = self.ring + max(6, self.ring // 6)          # 고리 둘레만 섞는다 (화면 전체를 섞으면 느리다)
+            gy0, gy1, gx0, gx1 = max(0, y - g), min(image.shape[0], y + g), max(0, x - g), min(image.shape[1], x + g)
+            roi = image[gy0:gy1, gx0:gx1]
+            glow = roi.copy()
+            cv2.circle(glow, (x - gx0, y - gy0), self.ring, (80, 255, 120), max(6, self.ring // 6), cv2.LINE_AA)
+            cv2.addWeighted(glow, 0.55, roi, 0.45, 0, dst=roi)
         self.scene.draw(image, t)
         if self.occlude:
             # 눈속임 가림(--ar-occlude): 살색 화소에는 물체를 그리지 않아 손이 물체 앞에 있는 것처럼 보이게 한다.
@@ -270,6 +313,8 @@ def main():
     parser.add_argument("--timeout-ms", type=int, default=3000)
     parser.add_argument("--duration", type=float, default=0, help="이 시간(초)이 지나면 자동으로 끝낸다 (0 = 키로 끝낼 때까지)")
     parser.add_argument("--record", type=float, default=0, help="시작 3초 뒤부터 이 시간(초)만큼 화면을 녹화한다 (0 = 녹화 안 함, v 키로도 가능)")
+    parser.add_argument("--record-delay", type=float, default=3.0,
+                        help="화면이 뜬 뒤 녹화를 시작할 때까지 기다리는 시간(초). 화면에 카운트다운이 나온다")
     parser.add_argument("--out", default="experiments/live", help="녹화·기록을 저장할 폴더")
     parser.add_argument("--no-window", action="store_true", help="창을 띄우지 않고 속도만 잰다")
     parser.add_argument("--no-equalize", action="store_true",
@@ -279,7 +324,8 @@ def main():
                         help="스티칭 결과만 띄운다 (기본은 결과물 1 화면: 왼쪽 원본 9장 3x3 | 오른쪽 스티칭 결과)")
     parser.add_argument("--ar", action="store_true",
                         help="스티칭 결과에 가상 물체 하나를 띄운다 (ar_overlay.py). 손이 닿으면 물체 둘레가 빛나고 빨리 돈다")
-    parser.add_argument("--ar-object", default="cube", choices=["cube", "torus"], help="가상 물체 모양")
+    parser.add_argument("--ar-object", default="cube", choices=["cube", "torus", "sphere"],
+                        help="가상 물체 모양 (sphere = 공: 돌지 않고 손이 닿으면 초록으로 바뀐다)")
     parser.add_argument("--ar-size", type=float, default=70.0, help="가상 물체 크기 mm (정육면체 한 변 / 도넛 바깥지름)")
     parser.add_argument("--ar-pos", default="0.5,0.5", help="물체 위치: 스티칭 화면의 가로,세로 비율 (0.5,0.5 = 가운데)")
     parser.add_argument("--ar-lift", type=float, help="판 앞으로 띄우는 거리 mm (기본: 물체 크기)")
@@ -338,6 +384,10 @@ def main():
         window = "live stitch  (q: quit  c: recalibrate  v: record)"
         if not args.no_window:
             cv2.namedWindow(window, cv2.WINDOW_NORMAL)
+            try:                              # 다른 창에 가려지지 않게 맨 앞에 둔다 (촬영하는 사람이 화면을 보며 움직이도록)
+                cv2.setWindowProperty(window, cv2.WND_PROP_TOPMOST, 1)
+            except Exception:
+                pass
             cv2.resizeWindow(window, stitcher.size[0], stitcher.size[1])
 
         # 단계별 시간 (지수 평균, ms)
@@ -346,7 +396,7 @@ def main():
         fps_start, fps_count = time.perf_counter(), 0
         started = time.time()
         # 녹화는 시작 3초 뒤부터 (그때까지 잰 초당 프레임을 동영상의 재생 속도로 쓴다)
-        record_from = started + 3.0 if args.record > 0 else 0
+        record_from = started + args.record_delay if args.record > 0 else 0
         record_until = 0
         last_temp_check, temp = 0.0, 0.0
         log = []
@@ -422,6 +472,14 @@ def main():
                          + ("   REC" if writer is not None else "")]
                 for i, text in enumerate(lines):
                     put_text(view, text, (text_x, 28 + 26 * i), (0, 255, 255) if i == 0 else (255, 255, 255), 0.65)
+                if record_from:                       # 녹화 전 카운트다운 (녹화 파일에는 안 들어간다)
+                    left = record_from - time.time()
+                    label = f"REC in {left:3.1f}s"
+                    cx = text_x + panorama.shape[1] // 2 - 140
+                    cv2.putText(view, label, (cx, view.shape[0] - 40), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 0), 8, cv2.LINE_AA)
+                    cv2.putText(view, label, (cx, view.shape[0] - 40), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 3, cv2.LINE_AA)
+                elif writer is not None:
+                    cv2.circle(view, (text_x + panorama.shape[1] - 40, 40), 14, (0, 0, 255), -1)
                 cv2.imshow(window, view)
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
