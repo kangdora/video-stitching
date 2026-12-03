@@ -77,6 +77,11 @@ def find_board(image: np.ndarray, board: tuple[int, int]):
 OVERLAP_SHIFT = {1.0: 1094, 1.1: 994, 1.2: 911}
 
 
+def set_overlap_shift(shift_at_1100: float):
+    """쌍의 간격이 105mm 가 아닐 때(예: 1x4): 1.1m 에서 두 영상이 어긋나는 픽셀 수를 주면 1.0/1.2m 선도 그에 맞춘다."""
+    OVERLAP_SHIFT.update({1.0: shift_at_1100 * 1.1 / 1.0, 1.1: shift_at_1100, 1.2: shift_at_1100 * 1.1 / 1.2})
+
+
 def draw_overlap(small, side: str):
     """미리보기에 함께 보는 범위의 경계선을 그린다. side = 'left'(왼쪽 카메라) 또는 'right'."""
     w = small.shape[1] / PREVIEW_SCALE
@@ -123,7 +128,10 @@ def tile(image, name, corners, board, show_board, exposure_ms, side=None):
 def main():
     parser = argparse.ArgumentParser(description="과제 1-2 촬영: 두 카메라를 보며 9대를 원본 해상도로 찍기")
     parser.add_argument("set_name", help="세트 이름 (예: K, P_110, P_120, S). data/depth/<세트> 에 저장")
-    parser.add_argument("--pair", default="1_1,1_2", help="화면에 띄울 두 카메라 (행_열). 기본 가운데 + 오른쪽")
+    parser.add_argument("--pair", help="화면에 띄울 두 카메라 (행_열). 기본: 3x3 은 1_1,1_2 (가운데 + 오른쪽), --mapping 을 주면 0_0,0_1")
+    parser.add_argument("--overlap-shift", type=float,
+                        help="경계선용: 이 쌍이 1.1m 에서 가로로 어긋나는 픽셀 수(원본 해상도). 기본 994 (3x3 이웃 105mm)")
+    parser.add_argument("--mapping", help="시리얼 → [행, 열] 배치 파일 (예: experiments/cameras_1x4.json). 주지 않으면 cameras.json(3x3, 9대). 저장은 이 파일에 있는 카메라 모두")
     parser.add_argument("--board", default="9x6", help="체커보드 안쪽 모서리 수 (가로x세로)")
     parser.add_argument("--no-board", action="store_true", help="체커보드를 찾지 않는다 (P, S 세트)")
     parser.add_argument("--exposure-us", type=float, default=72000.0, help="시작 노출(µs). 원본 해상도, F4 에서 흰 판 기준 72ms")
@@ -136,16 +144,28 @@ def main():
     args = parser.parse_args()
 
     board = tuple(int(v) for v in args.board.lower().split("x"))
-    pair = [tuple(int(v) for v in p.split("_")) for p in args.pair.split(",")]
+    if args.overlap_shift:
+        set_overlap_shift(args.overlap_shift)
+    pair_text = args.pair or ("0_0,0_1" if args.mapping else "1_1,1_2")
+    pair = [tuple(int(v) for v in p.split("_")) for p in pair_text.split(",")]
     out = Path(args.out) / args.set_name
     out.mkdir(parents=True, exist_ok=True)
     log_path = out / "capture_log.json"
     log = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else {"set": args.set_name, "shots": []}
 
     mv = import_sdk()
-    slots = arrange(list_devices(mv))
-    if len(slots) != 9:
-        raise SystemExit(f"카메라가 9대가 아닙니다 ({len(slots)}대)")
+    devices = list_devices(mv)
+    if args.mapping:
+        mapping = json.loads(Path(args.mapping).read_text(encoding="utf-8-sig"))      # {"시리얼": [행, 열]}
+        by_serial = {d["serial"]: d for d in devices}
+        missing = [s for s in mapping if s not in by_serial]
+        if missing:
+            raise SystemExit(f"{args.mapping} 의 카메라가 연결되어 있지 않습니다: {missing}")
+        slots = {tuple(rc): by_serial[s] for s, rc in mapping.items()}
+    else:
+        slots = arrange(devices)
+        if len(slots) != 9:
+            raise SystemExit(f"카메라가 9대가 아닙니다 ({len(slots)}대). 1x4 등은 --mapping 을 주세요")
     cam_args = types.SimpleNamespace(trigger="software", trigger_line="Line2", exposure_us=args.exposure_us,
                                      gain_db=args.gain_db, timeout_ms=args.timeout_ms,
                                      profile_data=load_profile(args.profile) if args.profile else None)
@@ -193,7 +213,7 @@ def main():
                     pair_ok = all(record["board_found"][f"cam_{p[0]}_{p[1]}"] for p in pair)
                     record["pair_ok"] = pair_ok
                 log["shots"].append(record)
-                log.update({"board": args.board, "pair": args.pair, "profile": args.profile, "note": args.note,
+                log.update({"board": args.board, "pair": pair_text, "mapping": args.mapping, "profile": args.profile, "note": args.note,
                             "image_size": [full[0].shape[1], full[0].shape[0]]})
                 log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
                 ok = "" if args.no_board else ("  두 카메라 모두 체커보드 OK" if record["pair_ok"] else "  ※ 한쪽에서 체커보드를 못 찾음")
