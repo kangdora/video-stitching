@@ -1,0 +1,124 @@
+{
+ "frames_shown": 22,
+ "sets_grabbed": 33,
+ "seconds": 4.6,
+ "args": {
+  "calibration": "experiments/real/setD/calibration.json",
+  "reference": "data/setD7_profile",
+  "calibrate_now": false,
+  "adapt": false,
+  "warp": "homography",
+  "blend": "feather",
+  "soften": 4.0,
+  "width": 1280,
+  "binning": 2,
+  "exposure_us": 18000.0,
+  "gain_db": 0.0,
+  "timeout_ms": 3000,
+  "duration": 4.0,
+  "record": 2.0,
+  "save_raw": true,
+  "record_delay": 1.0,
+  "out": "experiments/live",
+  "no_window": true,
+  "no_equalize": false,
+  "stitched_only": false,
+  "ar": false,
+  "ar_object": "cube",
+  "ar_size": 70.0,
+  "ar_pos": "0.5,0.5",
+  "ar_lift": null,
+  "ar_occlude": false,
+  "sdk_path": null,
+  "profile": "experiments/camera_profile.json",
+  "profile_data": {
+   "00K90800439": {
+    "Red": 1731,
+    "Green": 963,
+    "Blue": 1739
+   },
+   "00K90800440": {
+    "Red": 2098,
+    "Green": 1171,
+    "Blue": 2123
+   },
+   "00K90800451": {
+    "Red": 2188,
+    "Green": 1220,
+    "Blue": 2255
+   },
+   "00K90800456": {
+    "Red": 1672,
+    "Green": 954,
+    "Blue": 1755
+   },
+   "00K90800435": {
+    "Red": 1792,
+    "Green": 1024,
+    "Blue": 1892
+   },
+   "00K90800437": {
+    "Red": 1939,
+    "Green": 1112,
+    "Blue": 2070
+   },
+   "00K90800422": {
+    "Red": 1541,
+    "Green": 872,
+    "Blue": 1612
+   },
+   "00K90800447": {
+    "Red": 1498,
+    "Green": 859,
+    "Blue": 1597
+   },
+   "00K90800445": {
+    "Red": 1669,
+    "Green": 949,
+    "Blue": 1772
+   }
+  },
+  "trigger": "software"
+ },
+ "log": [
+  {
+   "t": 0.3,
+   "fps": 0.0,
+   "grab_ms": 1112.5,
+   "grab_sets_per_s": 14.27,
+   "trigger_ms": 4.29,
+   "convert_ms": 18.2,
+   "stitch_ms": 28.6,
+   "compose_ms": 47.7,
+   "show_ms": 0.0,
+   "lag_ms": 2485,
+   "gpu_temp_C": 79.0
+  },
+  {
+   "t": 2.4,
+   "fps": 5.76,
+   "grab_ms": 302.5,
+   "grab_sets_per_s": 7.96,
+   "trigger_ms": 4.59,
+   "convert_ms": 29.1,
+   "stitch_ms": 46.6,
+   "compose_ms": 59.4,
+   "show_ms": 0.0,
+   "lag_ms": 118,
+   "gpu_temp_C": 81.0
+  },
+  {
+   "t": 4.6,
+   "fps": 1.96,
+   "grab_ms": 157.9,
+   "grab_sets_per_s": 7.16,
+   "trigger_ms": 6.87,
+   "convert_ms": 49.8,
+   "stitch_ms": 88.0,
+   "compose_ms": 78.5,
+   "show_ms": 0.0,
+   "lag_ms": 955,
+   "gpu_temp_C": 81.0
+  }
+ ]
+}

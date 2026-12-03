@@ -1,0 +1,291 @@
+{
+ "frames_shown": 263,
+ "sets_grabbed": 349,
+ "seconds": 32.1,
+ "args": {
+  "calibration": "experiments/real/setD/calibration.json",
+  "reference": "data/setD7_profile",
+  "calibrate_now": false,
+  "adapt": false,
+  "warp": "homography",
+  "blend": "feather",
+  "soften": 4.0,
+  "width": 1280,
+  "binning": 2,
+  "exposure_us": 18000.0,
+  "gain_db": 0.0,
+  "timeout_ms": 3000,
+  "duration": 32.0,
+  "record": 25.0,
+  "out": "experiments/live",
+  "no_window": false,
+  "no_equalize": false,
+  "stitched_only": false,
+  "ar": true,
+  "ar_object": "cube",
+  "ar_size": 70.0,
+  "ar_pos": "0.5,0.5",
+  "ar_lift": null,
+  "ar_occlude": false,
+  "sdk_path": null,
+  "profile": "experiments/camera_profile.json",
+  "profile_data": {
+   "00K90800439": {
+    "Red": 1731,
+    "Green": 963,
+    "Blue": 1739
+   },
+   "00K90800440": {
+    "Red": 2098,
+    "Green": 1171,
+    "Blue": 2123
+   },
+   "00K90800451": {
+    "Red": 2188,
+    "Green": 1220,
+    "Blue": 2255
+   },
+   "00K90800456": {
+    "Red": 1672,
+    "Green": 954,
+    "Blue": 1755
+   },
+   "00K90800435": {
+    "Red": 1792,
+    "Green": 1024,
+    "Blue": 1892
+   },
+   "00K90800437": {
+    "Red": 1939,
+    "Green": 1112,
+    "Blue": 2070
+   },
+   "00K90800422": {
+    "Red": 1541,
+    "Green": 872,
+    "Blue": 1612
+   },
+   "00K90800447": {
+    "Red": 1498,
+    "Green": 859,
+    "Blue": 1597
+   },
+   "00K90800445": {
+    "Red": 1669,
+    "Green": 949,
+    "Blue": 1772
+   }
+  },
+  "trigger": "software"
+ },
+ "log": [
+  {
+   "t": 0.1,
+   "fps": 0.0,
+   "grab_ms": 1227.0,
+   "grab_sets_per_s": 22.76,
+   "trigger_ms": 4.14,
+   "convert_ms": 16.1,
+   "stitch_ms": 34.6,
+   "compose_ms": 27.2,
+   "show_ms": 0.0,
+   "lag_ms": 2247,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 2.2,
+   "fps": 10.98,
+   "grab_ms": 182.4,
+   "grab_sets_per_s": 11.82,
+   "trigger_ms": 4.72,
+   "convert_ms": 9.0,
+   "stitch_ms": 33.9,
+   "compose_ms": 26.0,
+   "show_ms": 25.6,
+   "lag_ms": 86,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 4.3,
+   "fps": 8.41,
+   "grab_ms": 89.3,
+   "grab_sets_per_s": 11.34,
+   "trigger_ms": 3.65,
+   "convert_ms": 9.7,
+   "stitch_ms": 33.9,
+   "compose_ms": 26.5,
+   "show_ms": 24.9,
+   "lag_ms": 112,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 6.4,
+   "fps": 8.59,
+   "grab_ms": 80.7,
+   "grab_sets_per_s": 11.34,
+   "trigger_ms": 3.67,
+   "convert_ms": 10.1,
+   "stitch_ms": 35.3,
+   "compose_ms": 26.8,
+   "show_ms": 25.0,
+   "lag_ms": 150,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 8.6,
+   "fps": 8.61,
+   "grab_ms": 80.5,
+   "grab_sets_per_s": 11.27,
+   "trigger_ms": 3.89,
+   "convert_ms": 9.8,
+   "stitch_ms": 35.3,
+   "compose_ms": 27.3,
+   "show_ms": 25.6,
+   "lag_ms": 116,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 10.7,
+   "fps": 8.39,
+   "grab_ms": 80.3,
+   "grab_sets_per_s": 11.15,
+   "trigger_ms": 3.44,
+   "convert_ms": 9.0,
+   "stitch_ms": 35.3,
+   "compose_ms": 28.2,
+   "show_ms": 26.3,
+   "lag_ms": 100,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 12.8,
+   "fps": 8.14,
+   "grab_ms": 80.1,
+   "grab_sets_per_s": 11.1,
+   "trigger_ms": 3.49,
+   "convert_ms": 10.2,
+   "stitch_ms": 38.1,
+   "compose_ms": 27.8,
+   "show_ms": 27.0,
+   "lag_ms": 107,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 15.0,
+   "fps": 8.23,
+   "grab_ms": 80.9,
+   "grab_sets_per_s": 11.1,
+   "trigger_ms": 4.3,
+   "convert_ms": 10.4,
+   "stitch_ms": 37.0,
+   "compose_ms": 28.5,
+   "show_ms": 28.1,
+   "lag_ms": 71,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 17.1,
+   "fps": 8.2,
+   "grab_ms": 80.9,
+   "grab_sets_per_s": 11.05,
+   "trigger_ms": 3.97,
+   "convert_ms": 10.3,
+   "stitch_ms": 37.1,
+   "compose_ms": 28.6,
+   "show_ms": 27.4,
+   "lag_ms": 86,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 19.2,
+   "fps": 8.23,
+   "grab_ms": 80.8,
+   "grab_sets_per_s": 11.03,
+   "trigger_ms": 4.01,
+   "convert_ms": 10.0,
+   "stitch_ms": 37.3,
+   "compose_ms": 28.0,
+   "show_ms": 27.0,
+   "lag_ms": 88,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 21.4,
+   "fps": 8.14,
+   "grab_ms": 80.2,
+   "grab_sets_per_s": 11.04,
+   "trigger_ms": 3.84,
+   "convert_ms": 10.0,
+   "stitch_ms": 37.0,
+   "compose_ms": 28.3,
+   "show_ms": 26.8,
+   "lag_ms": 68,
+   "gpu_temp_C": 70.0
+  },
+  {
+   "t": 23.5,
+   "fps": 7.96,
+   "grab_ms": 80.2,
+   "grab_sets_per_s": 11.0,
+   "trigger_ms": 3.72,
+   "convert_ms": 10.6,
+   "stitch_ms": 38.1,
+   "compose_ms": 28.4,
+   "show_ms": 28.0,
+   "lag_ms": 109,
+   "gpu_temp_C": 71.0
+  },
+  {
+   "t": 25.6,
+   "fps": 7.74,
+   "grab_ms": 81.1,
+   "grab_sets_per_s": 11.0,
+   "trigger_ms": 3.76,
+   "convert_ms": 12.2,
+   "stitch_ms": 38.6,
+   "compose_ms": 30.6,
+   "show_ms": 30.3,
+   "lag_ms": 118,
+   "gpu_temp_C": 71.0
+  },
+  {
+   "t": 27.8,
+   "fps": 6.48,
+   "grab_ms": 81.6,
+   "grab_sets_per_s": 10.95,
+   "trigger_ms": 4.17,
+   "convert_ms": 13.3,
+   "stitch_ms": 44.9,
+   "compose_ms": 32.5,
+   "show_ms": 32.0,
+   "lag_ms": 125,
+   "gpu_temp_C": 71.0
+  },
+  {
+   "t": 29.9,
+   "fps": 9.31,
+   "grab_ms": 81.6,
+   "grab_sets_per_s": 10.93,
+   "trigger_ms": 4.3,
+   "convert_ms": 11.6,
+   "stitch_ms": 42.0,
+   "compose_ms": 31.9,
+   "show_ms": 31.7,
+   "lag_ms": 118,
+   "gpu_temp_C": 71.0
+  },
+  {
+   "t": 32.1,
+   "fps": 7.96,
+   "grab_ms": 82.2,
+   "grab_sets_per_s": 10.87,
+   "trigger_ms": 4.59,
+   "convert_ms": 14.5,
+   "stitch_ms": 45.4,
+   "compose_ms": 33.6,
+   "show_ms": 34.2,
+   "lag_ms": 164,
+   "gpu_temp_C": 71.0
+  }
+ ]
+}

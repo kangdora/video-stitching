@@ -1,2 +1,4 @@
 # 원본 녹화(mp4v, 2780x992)는 커서 넣지 않고, H.264로 다시 줄인 것(live_stitch_h264.mp4)만 넣는다
 live_stitch.mp4
+# 원본 9대 프레임(--save-raw)은 크다(25초에 약 230MB). 저장소에는 ar_post_sample/ 의 일부만 넣는다
+2026*/raw/

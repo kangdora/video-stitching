@@ -313,6 +313,8 @@ def main():
     parser.add_argument("--timeout-ms", type=int, default=3000)
     parser.add_argument("--duration", type=float, default=0, help="이 시간(초)이 지나면 자동으로 끝낸다 (0 = 키로 끝낼 때까지)")
     parser.add_argument("--record", type=float, default=0, help="시작 3초 뒤부터 이 시간(초)만큼 화면을 녹화한다 (0 = 녹화 안 함, v 키로도 가능)")
+    parser.add_argument("--save-raw", action="store_true",
+                        help="녹화하는 동안 카메라 9대의 원본(색 복원만 한 프레임)을 JPEG 로 따로 저장한다 (<run_dir>/raw/NNNN/cam_행_열.jpg). 나중에 시간을 들여 다시 합치는(후처리) 용도. 녹화 영상의 n 번째 프레임 = raw/n")
     parser.add_argument("--record-delay", type=float, default=3.0,
                         help="화면이 뜬 뒤 녹화를 시작할 때까지 기다리는 시간(초). 화면에 카운트다운이 나온다")
     parser.add_argument("--out", default="experiments/live", help="녹화·기록을 저장할 폴더")
@@ -399,6 +401,10 @@ def main():
         record_from = started + args.record_delay if args.record > 0 else 0
         record_until = 0
         last_temp_check, temp = 0.0, 0.0
+        raw_pool, raw_index = None, []
+        if args.save_raw:
+            from concurrent.futures import ThreadPoolExecutor
+            raw_pool = ThreadPoolExecutor(max_workers=6)      # JPEG 저장은 다른 스레드들이 한다 (cv2 는 이 동안 GIL 을 놓는다)
         log = []
 
         while True:
@@ -452,6 +458,13 @@ def main():
                 print(f"[녹화] 시작 → {rec_path} ({rec_fps} fps)", flush=True)
             if writer is not None:
                 writer.write(canvas[:canvas.shape[0] // 2 * 2, :canvas.shape[1] // 2 * 2])
+                if raw_pool is not None:
+                    n_raw = len(raw_index)
+                    raw_index.append({"frame": n_raw, "received_at": received_at})
+                    for (r, c), image in zip(sorted(slots), frames):
+                        path = run_dir / "raw" / f"{n_raw:04d}" / f"cam_{r}_{c}.jpg"
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        raw_pool.submit(cv2.imwrite, str(path), image, [cv2.IMWRITE_JPEG_QUALITY, 92])
                 if record_until and time.time() > record_until:
                     writer.release(); writer = None; record_until = 0
                     print("[녹화] 끝", flush=True)
@@ -501,6 +514,10 @@ def main():
             if args.duration and time.time() - started > args.duration:
                 break
 
+        if raw_pool is not None:
+            raw_pool.shutdown(wait=True)
+            (run_dir / "raw" / "index.json").write_text(json.dumps({"frames": raw_index, "note": "n 번째 = live_stitch.mp4 의 n 번째 프레임. 각 폴더에 9대(2x2 비닝, 색 복원, 카메라 색 프로필 적용) JPEG 92"}, indent=1), encoding="utf-8")
+            print(f"[원본] {len(raw_index)}세트 저장 → {run_dir / 'raw'}", flush=True)
         summary = {"frames_shown": shown, "sets_grabbed": grabber.count, "seconds": round(time.time() - started, 1),
                    "args": {k: v for k, v in vars(args).items()}, "log": log}
         (run_dir / "stats.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")

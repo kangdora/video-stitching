@@ -1,0 +1,319 @@
+{
+ "frames_shown": 260,
+ "sets_grabbed": 370,
+ "seconds": 37.1,
+ "args": {
+  "calibration": "experiments/real/setD/calibration.json",
+  "reference": "data/setD7_profile",
+  "calibrate_now": false,
+  "adapt": false,
+  "warp": "homography",
+  "blend": "feather",
+  "soften": 4.0,
+  "width": 1280,
+  "binning": 2,
+  "exposure_us": 18000.0,
+  "gain_db": 0.0,
+  "timeout_ms": 3000,
+  "duration": 37.0,
+  "record": 25.0,
+  "save_raw": true,
+  "record_delay": 8.0,
+  "out": "experiments/live",
+  "no_window": false,
+  "no_equalize": false,
+  "stitched_only": false,
+  "ar": true,
+  "ar_object": "sphere",
+  "ar_size": 70.0,
+  "ar_pos": "0.5,0.5",
+  "ar_lift": 25.0,
+  "ar_occlude": false,
+  "sdk_path": null,
+  "profile": "experiments/camera_profile.json",
+  "profile_data": {
+   "00K90800439": {
+    "Red": 1731,
+    "Green": 963,
+    "Blue": 1739
+   },
+   "00K90800440": {
+    "Red": 2098,
+    "Green": 1171,
+    "Blue": 2123
+   },
+   "00K90800451": {
+    "Red": 2188,
+    "Green": 1220,
+    "Blue": 2255
+   },
+   "00K90800456": {
+    "Red": 1672,
+    "Green": 954,
+    "Blue": 1755
+   },
+   "00K90800435": {
+    "Red": 1792,
+    "Green": 1024,
+    "Blue": 1892
+   },
+   "00K90800437": {
+    "Red": 1939,
+    "Green": 1112,
+    "Blue": 2070
+   },
+   "00K90800422": {
+    "Red": 1541,
+    "Green": 872,
+    "Blue": 1612
+   },
+   "00K90800447": {
+    "Red": 1498,
+    "Green": 859,
+    "Blue": 1597
+   },
+   "00K90800445": {
+    "Red": 1669,
+    "Green": 949,
+    "Blue": 1772
+   }
+  },
+  "trigger": "software"
+ },
+ "log": [
+  {
+   "t": 0.2,
+   "fps": 0.0,
+   "grab_ms": 1008.5,
+   "grab_sets_per_s": 25.7,
+   "trigger_ms": 4.12,
+   "convert_ms": 25.5,
+   "stitch_ms": 47.2,
+   "compose_ms": 25.5,
+   "show_ms": 0.0,
+   "lag_ms": 85,
+   "gpu_temp_C": 77.0
+  },
+  {
+   "t": 2.3,
+   "fps": 9.69,
+   "grab_ms": 173.4,
+   "grab_sets_per_s": 11.86,
+   "trigger_ms": 3.74,
+   "convert_ms": 16.2,
+   "stitch_ms": 48.9,
+   "compose_ms": 25.2,
+   "show_ms": 29.2,
+   "lag_ms": 119,
+   "gpu_temp_C": 77.0
+  },
+  {
+   "t": 4.4,
+   "fps": 9.04,
+   "grab_ms": 94.2,
+   "grab_sets_per_s": 10.83,
+   "trigger_ms": 5.56,
+   "convert_ms": 14.5,
+   "stitch_ms": 51.9,
+   "compose_ms": 24.3,
+   "show_ms": 28.2,
+   "lag_ms": 73,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 6.5,
+   "fps": 8.78,
+   "grab_ms": 85.8,
+   "grab_sets_per_s": 10.55,
+   "trigger_ms": 5.99,
+   "convert_ms": 18.3,
+   "stitch_ms": 55.0,
+   "compose_ms": 24.7,
+   "show_ms": 28.5,
+   "lag_ms": 139,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 8.6,
+   "fps": 7.88,
+   "grab_ms": 83.0,
+   "grab_sets_per_s": 10.3,
+   "trigger_ms": 4.09,
+   "convert_ms": 18.4,
+   "stitch_ms": 54.5,
+   "compose_ms": 25.0,
+   "show_ms": 28.3,
+   "lag_ms": 126,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 10.8,
+   "fps": 6.59,
+   "grab_ms": 83.3,
+   "grab_sets_per_s": 10.25,
+   "trigger_ms": 3.66,
+   "convert_ms": 15.4,
+   "stitch_ms": 56.2,
+   "compose_ms": 26.3,
+   "show_ms": 30.1,
+   "lag_ms": 171,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 13.0,
+   "fps": 6.53,
+   "grab_ms": 84.4,
+   "grab_sets_per_s": 10.2,
+   "trigger_ms": 3.59,
+   "convert_ms": 15.5,
+   "stitch_ms": 56.0,
+   "compose_ms": 26.8,
+   "show_ms": 29.6,
+   "lag_ms": 156,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 15.2,
+   "fps": 6.65,
+   "grab_ms": 84.6,
+   "grab_sets_per_s": 10.13,
+   "trigger_ms": 3.68,
+   "convert_ms": 15.3,
+   "stitch_ms": 56.3,
+   "compose_ms": 27.6,
+   "show_ms": 30.7,
+   "lag_ms": 115,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 17.4,
+   "fps": 6.62,
+   "grab_ms": 83.6,
+   "grab_sets_per_s": 10.11,
+   "trigger_ms": 3.62,
+   "convert_ms": 15.1,
+   "stitch_ms": 56.8,
+   "compose_ms": 27.1,
+   "show_ms": 30.3,
+   "lag_ms": 166,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 19.6,
+   "fps": 6.54,
+   "grab_ms": 83.9,
+   "grab_sets_per_s": 10.1,
+   "trigger_ms": 3.74,
+   "convert_ms": 14.6,
+   "stitch_ms": 55.8,
+   "compose_ms": 27.4,
+   "show_ms": 31.0,
+   "lag_ms": 165,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 21.7,
+   "fps": 6.16,
+   "grab_ms": 84.3,
+   "grab_sets_per_s": 10.08,
+   "trigger_ms": 3.56,
+   "convert_ms": 15.1,
+   "stitch_ms": 59.5,
+   "compose_ms": 28.3,
+   "show_ms": 32.9,
+   "lag_ms": 180,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 23.9,
+   "fps": 6.27,
+   "grab_ms": 81.6,
+   "grab_sets_per_s": 10.08,
+   "trigger_ms": 3.48,
+   "convert_ms": 18.9,
+   "stitch_ms": 59.4,
+   "compose_ms": 28.6,
+   "show_ms": 32.8,
+   "lag_ms": 107,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 26.1,
+   "fps": 6.69,
+   "grab_ms": 82.7,
+   "grab_sets_per_s": 10.07,
+   "trigger_ms": 4.09,
+   "convert_ms": 15.7,
+   "stitch_ms": 56.6,
+   "compose_ms": 27.7,
+   "show_ms": 32.2,
+   "lag_ms": 101,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 28.3,
+   "fps": 6.62,
+   "grab_ms": 82.5,
+   "grab_sets_per_s": 10.04,
+   "trigger_ms": 3.72,
+   "convert_ms": 18.1,
+   "stitch_ms": 55.5,
+   "compose_ms": 27.0,
+   "show_ms": 31.4,
+   "lag_ms": 162,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 30.5,
+   "fps": 6.63,
+   "grab_ms": 83.9,
+   "grab_sets_per_s": 10.03,
+   "trigger_ms": 3.66,
+   "convert_ms": 14.9,
+   "stitch_ms": 55.6,
+   "compose_ms": 27.8,
+   "show_ms": 31.0,
+   "lag_ms": 157,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 32.6,
+   "fps": 6.3,
+   "grab_ms": 84.3,
+   "grab_sets_per_s": 10.03,
+   "trigger_ms": 4.68,
+   "convert_ms": 15.5,
+   "stitch_ms": 57.5,
+   "compose_ms": 27.9,
+   "show_ms": 31.9,
+   "lag_ms": 159,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 34.7,
+   "fps": 8.74,
+   "grab_ms": 85.4,
+   "grab_sets_per_s": 10.02,
+   "trigger_ms": 7.06,
+   "convert_ms": 17.6,
+   "stitch_ms": 57.4,
+   "compose_ms": 26.2,
+   "show_ms": 29.6,
+   "lag_ms": 132,
+   "gpu_temp_C": 76.0
+  },
+  {
+   "t": 36.9,
+   "fps": 8.35,
+   "grab_ms": 85.9,
+   "grab_sets_per_s": 9.99,
+   "trigger_ms": 6.49,
+   "convert_ms": 17.1,
+   "stitch_ms": 58.3,
+   "compose_ms": 26.3,
+   "show_ms": 29.4,
+   "lag_ms": 163,
+   "gpu_temp_C": 76.0
+  }
+ ]
+}
