@@ -59,14 +59,14 @@ def grab(mv, cams: list, timeout_ms: int) -> list[np.ndarray]:
     return images
 
 
-def find_board(image: np.ndarray, board: tuple[int, int]):
+def find_board(image: np.ndarray, board: tuple[int, int], robust: bool = True):
     """1/4 크기에서 체커보드 안쪽 모서리를 찾는다. 찾으면 원본 좌표의 모서리 배열, 못 찾으면 None."""
     small = cv2.resize(image, None, fx=PREVIEW_SCALE, fy=PREVIEW_SCALE, interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
     flags = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK
     found, corners = cv2.findChessboardCorners(gray, board, flags)
-    if not found:
-        # 흐리거나(초점 밖) 어두울 때 더 잘 찾는 방법으로 한 번 더 (조금 느리다)
+    if not found and robust:
+        # 흐리거나(초점 밖) 어두울 때 더 잘 찾는 방법으로 한 번 더 (조금 느리다. 무늬가 많은 장면에서는 1초 넘게 걸리기도 한다)
         found, corners = cv2.findChessboardCornersSB(gray, board, cv2.CALIB_CB_NORMALIZE_IMAGE)
     return corners.reshape(-1, 1, 2) / PREVIEW_SCALE if found else None
 

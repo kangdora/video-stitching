@@ -1,0 +1,226 @@
+"""
+experiments/capture_1x4.py — 1x4 리그 깊이 촬영 도구 (계획: experiments/depth_1x4_plan.md)
+
+카메라 4대(experiments/cameras_1x4.json, 리그 뒤에서 왼→오 [0,0]~[0,3])를 늘 같은 순간에, 원본 3072x2048 PNG 로 찍는다.
+화면에는 4대를 나란히 띄우고, 체커보드를 찾으면 카메라마다 초록/빨강으로, 판의 기울기(도)와 함께 보여 준다.
+아래 띠에는 6개 쌍(0-1, 1-2, 2-3, 0-2, 1-3, 0-3)마다 "두 카메라 모두 찾은 장 수 / 그중 20도 넘게 기울인 장 수"를
+누적해서 보여 준다(쌍마다 12장 이상, 그중 절반 이상 기울인 것이 목표 → 채우면 초록).
+
+    스페이스 : 4대를 같은 순간에 찍어 저장 (--burst N 이면 연달아 N 장: P0x5 처럼 건드리지 않고 여러 장)
+    [ / ]    : 노출 줄이기 / 늘리기 (계획: 세트 사이에 값을 바꾸지 않는다. 바꾸면 기록에 남는다)
+    q, Esc   : 끝내기 — 카메라 설정은 원래 값으로 되돌린다
+
+ 저장 (사용자 지시: 전부 남긴다. 지우지 않는다)
+    data/depth_1x4/<세트>/shot_NN/cam_0_c.png     원본 4장 (색 복원한 BGR, 무손실 PNG)
+    data/depth_1x4/<세트>/shot_NN/shot.json       그 장의 시각·노출·카메라별 체커보드 검출·기울기
+    data/depth_1x4/<세트>/shot_NN/preview.jpg     그 순간의 미리보기 화면
+    data/depth_1x4/<세트>/set.json                세트 기록: 시리얼·자리·노출·게인·화이트밸런스(카메라별 색 비율)·픽셀 형식·
+                                                   장면 설명(--desc)·자로 잰 값(--measure)·특이 사항(--note)·장마다의 요약·쌍별 누적
+
+ 사용법 (video-stitching 폴더에서):
+    python experiments/capture_1x4.py K --desc "체커보드 8mm, 다섯 자리 x 6자세" --square-mm 8.0
+    python experiments/capture_1x4.py P0 --no-board --burst 5 --desc "무늬 판, 초점 거리, 리그와 나란히" --measure "줄자=920mm"
+    python experiments/capture_1x4.py T --no-board --desc "판 + 상자 + ArUco" --measure "상자 두께=45.5mm"
+"""
+
+import argparse
+import json
+import sys
+import time
+import types
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from itertools import combinations
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "experiments"))
+from capture_hikrobot import close_camera, check, import_sdk, list_devices, load_profile, open_camera  # noqa: E402
+from depth_capture import brightness, find_board, grab  # noqa: E402
+
+TILE_W = 512                      # 미리보기 한 칸의 가로 (3072 의 1/6)
+NEED_SHOTS, NEED_TILT_DEG = 12, 20.0
+WINDOW = "1x4 capture (space: save, [ ]: exposure, q: quit)"
+
+
+def board_tilt(corners: np.ndarray, board: tuple[int, int], square_mm: float, focal_px: float, size) -> float:
+    """체커보드가 카메라 정면에서 몇 도 기울었는가 (공칭 초점거리로 solvePnP). 대략값이면 된다."""
+    obj = np.array([[x, y, 0] for y in range(board[1]) for x in range(board[0])], np.float32) * square_mm
+    K = np.array([[focal_px, 0, (size[0] - 1) / 2], [0, focal_px, (size[1] - 1) / 2], [0, 0, 1]], np.float64)
+    ok, rvec, _ = cv2.solvePnP(obj, corners.reshape(-1, 1, 2).astype(np.float32), K, None)
+    if not ok:
+        return float("nan")
+    normal = cv2.Rodrigues(rvec)[0][:, 2]
+    return float(np.degrees(np.arccos(min(1.0, abs(normal[2])))))
+
+
+def pair_stats(shots: list[dict], names: list[str]) -> dict:
+    """쌍마다 (두 카메라 모두 찾은 장 수, 그중 20도 넘게 기울인 장 수)."""
+    stats = {}
+    for a, b in combinations(range(len(names)), 2):
+        both = [s for s in shots if s.get("found", {}).get(names[a]) and s["found"].get(names[b])]
+        tilted = [s for s in both if max(s["tilt"].get(names[a]) or 0, s["tilt"].get(names[b]) or 0) > NEED_TILT_DEG]
+        stats[f"{a}-{b}"] = {"both": len(both), "tilted": len(tilted)}
+    return stats
+
+
+def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst):
+    tiles = []
+    for im, name in zip(images, names):
+        t = cv2.resize(im, (TILE_W, TILE_W * im.shape[0] // im.shape[1]), interpolation=cv2.INTER_AREA)
+        p99, clip = brightness(im)
+        color = (255, 255, 255)
+        if show_board:
+            c = found.get(name)
+            color = (0, 200, 0) if c is not None else (0, 0, 255)
+            if c is not None:
+                cv2.drawChessboardCorners(t, BOARD, (c * TILE_W / im.shape[1]).astype(np.float32), True)
+            cv2.rectangle(t, (0, 0), (t.shape[1] - 1, t.shape[0] - 1), color, 4)
+            tilt = tilts.get(name)
+            label = f"{name} " + (f"tilt {tilt:4.1f}" if tilt is not None and tilt == tilt else "NOT found")
+        else:
+            label = name
+        cv2.putText(t, label, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+        cv2.putText(t, f"p99 {p99:.0f} clip {clip:.2f}%", (8, t.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                    (0, 0, 255) if clip > 0.1 or p99 < 60 else (255, 255, 255), 1)
+        tiles.append(t)
+    top = np.hstack(tiles)
+    panel = np.zeros((110, top.shape[1], 3), np.uint8)
+    cv2.putText(panel, f"exposure {exposure_ms:.0f} ms   saved {saved}   burst {burst}", (10, 28),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+    if show_board:
+        x = 10
+        for key, s in stats.items():
+            ok = s["both"] >= NEED_SHOTS and s["tilted"] * 2 >= s["both"]
+            cv2.putText(panel, f"{key}: {s['both']:2d} ({s['tilted']:2d} tilted)", (x, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.65,
+                        (0, 220, 0) if ok else (0, 160, 255), 2)
+            x += top.shape[1] // 6
+    return np.vstack([top, panel])
+
+
+def main():
+    global BOARD
+    parser = argparse.ArgumentParser(description="1x4 리그 깊이 촬영 (4대 동시, 원본 PNG, 전부 저장)")
+    parser.add_argument("set_name", help="세트 이름 (K, P0, P-50, P+50, T, S1, S2, K_end ...)")
+    parser.add_argument("--desc", default="", help="장면 설명")
+    parser.add_argument("--measure", default="", help='자로 잰 값들 (예: "줄자=920mm; 상자 두께=45.5mm")')
+    parser.add_argument("--note", default="", help="특이 사항")
+    parser.add_argument("--no-board", action="store_true", help="체커보드를 찾지 않는다 (P, T, S)")
+    parser.add_argument("--board", default="9x6", help="체커보드 안쪽 모서리 수 '가로x세로'")
+    parser.add_argument("--square-mm", type=float, default=8.0, help="칸 한 변 mm (기울기 표시용. 보정에는 실측값을 따로 준다)")
+    parser.add_argument("--focal-px", type=float, default=10708.0, help="공칭 초점거리 px (기울기 표시용)")
+    parser.add_argument("--burst", type=int, default=1, help="스페이스 한 번에 연달아 찍을 장 수")
+    parser.add_argument("--exposure-us", type=float, default=72000.0)
+    parser.add_argument("--gain-db", type=float, default=0.0)
+    parser.add_argument("--profile", default=str(ROOT / "experiments" / "camera_profile.json"))
+    parser.add_argument("--mapping", default=str(ROOT / "experiments" / "cameras_1x4.json"))
+    parser.add_argument("--out", default=str(ROOT / "data" / "depth_1x4"))
+    parser.add_argument("--timeout-ms", type=int, default=3000)
+    args = parser.parse_args()
+
+    BOARD = tuple(int(v) for v in args.board.lower().split("x"))
+    out = Path(args.out) / args.set_name
+    out.mkdir(parents=True, exist_ok=True)
+    record_path = out / "set.json"
+    record = json.loads(record_path.read_text(encoding="utf-8")) if record_path.exists() else {"set": args.set_name, "shots": [], "sessions": []}
+
+    mapping = json.loads(Path(args.mapping).read_text(encoding="utf-8-sig"))
+    mv = import_sdk()
+    by_serial = {d["serial"]: d for d in list_devices(mv)}
+    missing = [s for s in mapping if s not in by_serial]
+    if missing:
+        raise SystemExit(f"연결되지 않은 카메라: {missing}")
+    order = sorted(mapping.items(), key=lambda kv: tuple(kv[1]))           # [(시리얼, [행, 열]), ...] 왼→오
+    names = [f"cam_{r}_{c}" for _, (r, c) in order]
+    profile = load_profile(args.profile) if args.profile else None
+    cam_args = types.SimpleNamespace(trigger="software", trigger_line="Line2", exposure_us=args.exposure_us,
+                                     gain_db=args.gain_db, timeout_ms=args.timeout_ms, profile_data=profile)
+    session = {"start": datetime.now().isoformat(timespec="seconds"), "desc": args.desc, "measure": args.measure,
+               "note": args.note, "exposure_us": args.exposure_us, "gain_db": args.gain_db,
+               "cameras": [{"name": n, "serial": s, "position": rc, "balance_ratio": (profile or {}).get(s)}
+                           for n, (s, rc) in zip(names, order)],
+               "pixel_format": "BayerRG8 → OpenCV COLOR_BayerRGGB2BGR, 8비트 BGR PNG",
+               "white_balance": "자동 끔(BalanceWhiteAuto=Off), 카메라별 BalanceRatio = profile", "profile": args.profile,
+               "board": None if args.no_board else {"inner": args.board, "square_mm_for_display": args.square_mm}}
+    record["sessions"].append(session)
+    pool = ThreadPoolExecutor(max_workers=4)
+    cams = []
+    exposure = args.exposure_us
+    try:
+        cams = [open_camera(mv, by_serial[s], cam_args) for s, _ in order]
+        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+        try:
+            cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1)
+        except Exception:
+            pass
+        print(f"[{args.set_name}] 스페이스 = 4대 저장(burst {args.burst}), [ ] = 노출, q = 끝. 저장 → {out}", flush=True)
+
+        def detect(images, robust=False):
+            """미리보기는 빠른 검출만(robust=False), 저장한 장은 느려도 정밀하게(robust=True). 4대를 동시에 처리한다."""
+            found, tilts = {}, {}
+            if not args.no_board:
+                results = list(pool.map(lambda im: find_board(im, BOARD, robust), images))
+                for im, name, c in zip(images, names, results):
+                    found[name] = c
+                    tilts[name] = board_tilt(c, BOARD, args.square_mm, args.focal_px, (im.shape[1], im.shape[0])) if c is not None else None
+            return found, tilts
+
+        while True:
+            images = grab(mv, cams, args.timeout_ms)
+            found, tilts = detect(images)
+            stats = pair_stats(record["shots"], names)
+            view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst)
+            cv2.imshow(WINDOW, view)
+            key = cv2.waitKey(1) & 0xFF
+            if key in (ord("q"), 27) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+                break
+            if key in (ord("["), ord("]")):
+                exposure = float(np.clip(exposure * (0.8 if key == ord("[") else 1.25), 1000, 2_000_000))
+                for cam in cams:
+                    check(cam.MV_CC_SetFloatValue("ExposureTime", exposure), "노출 바꾸기")
+                session.setdefault("exposure_changes", []).append({"time": datetime.now().isoformat(timespec="seconds"), "exposure_us": exposure})
+                print(f"   노출 {exposure / 1000:.1f} ms (기록에 남김)", flush=True)
+            if key == ord(" "):
+                for _ in range(args.burst):
+                    started = time.time()
+                    shot_images = grab(mv, cams, args.timeout_ms)          # 4대를 같은 순간에
+                    n = len(record["shots"]) + 1
+                    shot_dir = out / f"shot_{n:02d}"
+                    shot_dir.mkdir(parents=True, exist_ok=True)
+                    futures = [pool.submit(cv2.imwrite, str(shot_dir / f"{name}.png"), im) for name, im in zip(names, shot_images)]
+                    s_found, s_tilts = detect(shot_images, robust=True)    # 저장한 그 영상에서 다시, 정밀하게 찾는다
+                    shot = {"shot": shot_dir.name, "time": datetime.now().isoformat(timespec="seconds"),
+                            "exposure_us": exposure, "gain_db": args.gain_db,
+                            "found": {k: v is not None for k, v in s_found.items()},
+                            "tilt": {k: (None if v is None or v != v else round(v, 1)) for k, v in s_tilts.items()},
+                            "brightness_p99": {name: round(brightness(im)[0], 1) for name, im in zip(names, shot_images)}}
+                    preview = render(shot_images, names, s_found, s_tilts, not args.no_board, exposure / 1000,
+                                     pair_stats(record["shots"] + [shot], names), n, args.burst)
+                    cv2.imwrite(str(shot_dir / "preview.jpg"), preview, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    (shot_dir / "shot.json").write_text(json.dumps(shot, ensure_ascii=False, indent=1), encoding="utf-8")
+                    for f in futures:
+                        f.result()
+                    record["shots"].append(shot)
+                    record["pair_stats"] = pair_stats(record["shots"], names)
+                    record_path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+                    found_txt = "" if args.no_board else "  찾음: " + " ".join(f"{k[-3:]}{'O' if v else 'x'}" for k, v in shot["found"].items())
+                    print(f"   저장 {shot_dir.name} ({time.time() - started:.1f}초){found_txt}", flush=True)
+    finally:
+        cv2.destroyAllWindows()
+        pool.shutdown(wait=True)
+        for cam in cams:
+            close_camera(cam)
+        session["end"] = datetime.now().isoformat(timespec="seconds")
+        record["pair_stats"] = pair_stats(record["shots"], names) if not args.no_board else record.get("pair_stats")
+        record_path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"끝: {len(record['shots'])}장 → {out}")
+
+
+BOARD = (9, 6)
+
+if __name__ == "__main__":
+    main()
