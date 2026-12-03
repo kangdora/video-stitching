@@ -1,0 +1,445 @@
+{
+ "set": "k",
+ "shots": [
+  {
+   "shot": "shot_01",
+   "time": "2026-12-03T15:29:29",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": true,
+    "cam_2_2": true
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_02",
+   "time": "2026-12-03T15:30:23",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": true,
+    "cam_2_2": true
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_03",
+   "time": "2026-12-03T15:30:31",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": true,
+    "cam_2_2": true
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_04",
+   "time": "2026-12-03T15:30:43",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_05",
+   "time": "2026-12-03T15:30:50",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_06",
+   "time": "2026-12-03T15:30:57",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_07",
+   "time": "2026-12-03T15:31:29",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_08",
+   "time": "2026-12-03T15:31:38",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_09",
+   "time": "2026-12-03T15:31:47",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_10",
+   "time": "2026-12-03T15:32:04",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_11",
+   "time": "2026-12-03T15:32:11",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_12",
+   "time": "2026-12-03T15:32:17",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": true,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_13",
+   "time": "2026-12-03T15:32:26",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_14",
+   "time": "2026-12-03T15:32:39",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_15",
+   "time": "2026-12-03T15:32:49",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_16",
+   "time": "2026-12-03T15:33:00",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_17",
+   "time": "2026-12-03T15:33:05",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_18",
+   "time": "2026-12-03T15:33:16",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": true,
+    "cam_2_1": true,
+    "cam_2_2": true
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_19",
+   "time": "2026-12-03T15:33:27",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": false,
+    "cam_2_0": true,
+    "cam_2_1": true,
+    "cam_2_2": true
+   },
+   "pair_ok": false
+  },
+  {
+   "shot": "shot_20",
+   "time": "2026-12-03T15:33:32",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": true,
+    "cam_2_1": true,
+    "cam_2_2": true
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_21",
+   "time": "2026-12-03T15:33:43",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": true,
+    "cam_0_1": true,
+    "cam_0_2": true,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_22",
+   "time": "2026-12-03T15:33:52",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": true,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_23",
+   "time": "2026-12-03T15:34:01",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_24",
+   "time": "2026-12-03T15:34:16",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  }
+ ],
+ "board": "9x6",
+ "pair": "1_1,1_2",
+ "profile": "C:\\Users\\jungy\\dev\\video-stitching\\experiments\\camera_profile.json",
+ "note": "",
+ "image_size": [
+  3072,
+  2048
+ ]
+}
