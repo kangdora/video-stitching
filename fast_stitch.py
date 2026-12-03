@@ -170,6 +170,11 @@ class FastStitcher:
             tone = cam.pop("tone", None)
             tone = 1.0 if tone is None else tone[r0:r1, c0:c1]
             cam["coef"] = np.ascontiguousarray((share * cam["flat"])[..., None] * cam["gain"].reshape(1, 1, 3) * tone, np.float32)
+            # 후처리(ar_postprocess.py)처럼 "카메라별로 편 그림"을 따로 다루는 코드를 위해, 계수를 두 부분으로도 남겨 둔다:
+            #   share   = 이 카메라의 몫 (겹친 곳에서 0~1, 모든 카메라의 합이 1)
+            #   correct = 비네팅·색·밝기 보정 배율 [h, w, 3].   coef = share × correct
+            cam["share"] = np.ascontiguousarray(share, np.float32)
+            cam["correct"] = np.ascontiguousarray(cam["flat"][..., None] * cam["gain"].reshape(1, 1, 3) * tone, np.float32)
             # 지도 좌표를 입력 프레임의 크기에 맞춘다 (절반 크기로 받으면 좌표도 절반)
             cam["map_x"] = (cam["map_x"] + 0.5) * input_scale - 0.5
             cam["map_y"] = (cam["map_y"] + 0.5) * input_scale - 0.5
