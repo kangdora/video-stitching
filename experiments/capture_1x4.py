@@ -169,12 +169,17 @@ def main():
                     tilts[name] = board_tilt(c, BOARD, args.square_mm, args.focal_px, (im.shape[1], im.shape[0])) if c is not None else None
             return found, tilts
 
+        sized = False
         while True:
             images = grab(mv, cams, args.timeout_ms)
             found, tilts = detect(images)
             stats = pair_stats(record["shots"], names)
             view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst)
             cv2.imshow(WINDOW, view)
+            if not sized:                 # 처음 한 번: 창을 화면 폭(1900px 이내)에 맞춘 크기로 (기본 창은 아주 작게 뜬다)
+                scale = min(1.0, 1900 / view.shape[1])
+                cv2.resizeWindow(WINDOW, int(view.shape[1] * scale), int(view.shape[0] * scale))
+                sized = True
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
