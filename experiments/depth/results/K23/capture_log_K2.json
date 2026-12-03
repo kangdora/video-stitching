@@ -1,0 +1,175 @@
+{
+ "set": "K2",
+ "shots": [
+  {
+   "shot": "shot_01",
+   "time": "2026-12-03T15:40:07",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_02",
+   "time": "2026-12-03T15:40:19",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_03",
+   "time": "2026-12-03T15:40:25",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_04",
+   "time": "2026-12-03T15:40:36",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_05",
+   "time": "2026-12-03T15:40:46",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_06",
+   "time": "2026-12-03T15:40:58",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": true,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_07",
+   "time": "2026-12-03T15:41:13",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": true,
+    "cam_0_2": true,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_08",
+   "time": "2026-12-03T15:41:23",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": true,
+    "cam_0_2": true,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  },
+  {
+   "shot": "shot_09",
+   "time": "2026-12-03T15:41:31",
+   "exposure_us": 72000.0,
+   "gain_db": 0.0,
+   "board_found": {
+    "cam_0_0": false,
+    "cam_0_1": false,
+    "cam_0_2": false,
+    "cam_1_0": false,
+    "cam_1_1": true,
+    "cam_1_2": true,
+    "cam_2_0": false,
+    "cam_2_1": false,
+    "cam_2_2": false
+   },
+   "pair_ok": true
+  }
+ ],
+ "board": "9x6",
+ "pair": "1_1,1_2",
+ "profile": "C:\\Users\\jungy\\dev\\video-stitching\\experiments\\camera_profile.json",
+ "note": "",
+ "image_size": [
+  3072,
+  2048
+ ]
+}
