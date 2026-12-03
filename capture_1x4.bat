@@ -23,7 +23,7 @@ set /p DESC=장면 설명 (없으면 엔터):
 set /p MEAS=자로 잰 값 (예: 줄자=920mm; 상자 두께=45mm, 없으면 엔터):
 set OPTS=--no-board
 if /i "%NAME:~0,1%"=="K" set OPTS=
-if /i "%NAME%"=="P0" set OPTS=--no-board --burst 5
+if /i "%NAME:~0,1%"=="P" set OPTS=--no-board --burst 5
 
 py -3.12 experiments\capture_1x4.py %NAME% %OPTS% --desc "%DESC%" --measure "%MEAS%"
 

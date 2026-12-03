@@ -1,0 +1,54 @@
+{
+ "source": "data/depth_1x4/P_836/shot_01",
+ "scale": 0.5,
+ "jpeg_quality": 95,
+ "files": [
+  {
+   "file": "cam_0_0.jpg",
+   "size": [
+    1536,
+    1024
+   ],
+   "source_size": [
+    3072,
+    2048
+   ]
+  },
+  {
+   "file": "cam_0_1.jpg",
+   "size": [
+    1536,
+    1024
+   ],
+   "source_size": [
+    3072,
+    2048
+   ]
+  },
+  {
+   "file": "cam_0_2.jpg",
+   "size": [
+    1536,
+    1024
+   ],
+   "source_size": [
+    3072,
+    2048
+   ]
+  },
+  {
+   "file": "cam_0_3.jpg",
+   "size": [
+    1536,
+    1024
+   ],
+   "source_size": [
+    3072,
+    2048
+   ]
+  }
+ ],
+ "note": "보정값의 초점거리·주점(fx, fy, cx, cy)에 scale 을 곱해 쓴다",
+ "shot.json": "{\n \"shot\": \"shot_11\",\n \"time\": \"2026-12-04T01:15:06\",\n \"exposure_us\": 72000.0,\n \"gain_db\": 0.0,\n \"found\": {},\n \"tilt\": {},\n \"brightness_p99\": {\n  \"cam_0_0\": 131.0,\n  \"cam_0_1\": 169.0,\n  \"cam_0_2\": 176.0,\n  \"cam_0_3\": 167.0\n }\n}",
+ "source.txt": "P0/shot_11"
+}
