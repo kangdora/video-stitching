@@ -82,3 +82,10 @@ GPU는 이 PC의 냉각 문제로 쓰지 않았다.
 - 사용자 판단(교수님 요청): "AR 처럼 보이기만 하면 된다" → 실시간 대신 후처리로 손 두 겹을 없애고 가상 물체를 입힌다(분석 쪽에 요청)
 - 개발용 묶음 `ar_post_sample/`: 원본 8세트(raw/NNNN/cam_행_열.jpg, 1536x1024, 2x2 비닝, 색 프로필 적용), 빈 판(background/), 기준 프레임(reference_setD7_half/), picked.json
 - 캘리브레이션: `../real/setD/calibration.json`(원본 3072x2048 기준 → 이 프레임에는 input_scale 0.5)
+
+### 20261204_001345 후처리 결과 — `ar_postprocess.py` (main f6394ba, 분석 쪽 작성)
+- 실행: `ar_postprocess.py raw --calibration ../real/setD/calibration.json --reference data/setD7_profile --background 20261204_001514/raw --fps 8.4`
+  → `ar_post_h264.mp4`(스티칭 결과 1280x1030), `ar_post_side_h264.mp4`(원본 9개 | 결과), 로그 `ar_post.log`. 159프레임 520.8초(이 PC, CPU)
+- 159프레임 모두 손 있음, 포개진 정도 0.82~0.92 (0.6 아래 없음), 손의 시차 κ 0.14~0.25(판에서 약 13~21cm 앞), 닿음 159프레임
+- 손이 한 겹으로 나오고 엄지가 공 앞을 지나간다(`ar_post_vs_live.jpg`: 왼쪽 실시간, 오른쪽 후처리). 연속 프레임 60~67(`ar_post_seq_60-67.jpg`)에서 손 가장자리 떨림은 눈에 띄지 않음
+- 설명에 적을 것: 실시간이 아닌 후처리 / 가림은 "손이 항상 공 앞"인 2차원 처리(깊이로 정한 것 아님) / 닿음은 화면에서 겹친 넓이로 판정
