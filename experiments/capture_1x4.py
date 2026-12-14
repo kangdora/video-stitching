@@ -237,6 +237,8 @@ def main():
     parser.add_argument("--square-mm", type=float, default=8.0, help="칸 한 변 mm (기울기 표시용. 보정에는 실측값을 따로 준다)")
     parser.add_argument("--focal-px", type=float, default=10708.0, help="공칭 초점거리 px (기울기 표시용)")
     parser.add_argument("--burst", type=int, default=1, help="스페이스 한 번에 연달아 찍을 장 수")
+    parser.add_argument("--auto-shot", type=float, default=0.0,
+                        help="창이 뜨고 이 초가 지나면 스스로 한 번 찍고 끝낸다 (사람이 화면 밖으로 나간 배경 찍기 등)")
     parser.add_argument("--overlap", action="store_true", help="이웃 카메라끼리의 겹침 %%·각도를 칸 경계에 실시간으로 표시 (각도 맞추기용)")
     parser.add_argument("--delay", type=float, default=0.0, help="스페이스를 누르고 몇 초 뒤에 찍을지 (기다리는 중 스페이스 = 취소)")
     parser.add_argument("--exposure-us", type=float, default=72000.0)
@@ -299,6 +301,9 @@ def main():
         sized = False
         save_at = None                    # --delay: 저장할 시각 (None = 기다리는 중 아님)
         zoom = None                       # 숫자 키로 고른 카메라 (None = 격자)
+        if args.auto_shot > 0:
+            save_at = time.time() + args.auto_shot
+            print(f"   {args.auto_shot:.0f}초 뒤 저절로 찍고 끝냅니다 (화면 밖으로 나가 주세요)", flush=True)
         overlaps, overlap_job = None, None
         overlap_exec, overlap_pool = (ThreadPoolExecutor(max_workers=1), ThreadPoolExecutor(max_workers=6)) if args.overlap else (None, None)
         loop_ms, last = 0.0, time.perf_counter()
@@ -384,6 +389,8 @@ def main():
                     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
                     found_txt = "" if args.no_board else "  찾음: " + " ".join(f"{k[-3:]}{'O' if v else 'x'}" for k, v in shot["found"].items())
                     print(f"   저장 {shot_dir.name} ({time.time() - started:.1f}초){found_txt}", flush=True)
+                if args.auto_shot > 0:
+                    break
     finally:
         cv2.destroyAllWindows()
         pool.shutdown(wait=True)
