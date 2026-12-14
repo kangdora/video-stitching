@@ -41,3 +41,4 @@
 
 - 이전 cameras.json 은 `data/fov/RIGCHECK_02/cameras_before.json` 에 둠. 새 배치로 설정 화면을 다시 띄움
 - 주의: `experiments/camera_profile.json`(색 비율)은 시리얼번호별이라 배치가 바뀌어도 그대로 맞다
+- 사용자가 새 배치의 설정 화면(3x3 격자)을 보고 확인: "굳 위치 맞네"
