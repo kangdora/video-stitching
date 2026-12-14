@@ -353,26 +353,66 @@ def render(args):
     print(f"   {len(frames)}프레임 → {out} (초당 {fps})", flush=True)
 
 
+def replane(args):
+    """같은 카메라 방향·위치로 맞출 평면 거리만 바꾼 calibration 을 만든다 (묶음 최적화를 다시 하지 않는다).
+    저장된 호모그래피 H(카메라 i → 가운데)에서 회전을 되살린다:  K^-1 H^-1 K = R (I - C n^T / d)  →  R = M (I - C n^T / d)^-1"""
+    run = Path(args.folder)
+    src = Path(args.calibration) if args.calibration else run / "fan_calibration.json"
+    cal = json.loads(src.read_text(encoding="utf-8"))
+    w, h = cal["image_size"]
+    f = cal["fan"]["focal_px"]
+    K = np.array([[f, 0, (w - 1) / 2], [0, f, (h - 1) / 2], [0, 0, 1]])
+    Kinv = np.linalg.inv(K)
+    n = np.array([0.0, 0.0, 1.0])
+    d_old, d_new = cal["fan"]["plane_m"] * 1000, args.plane_m * 1000
+    pitch = cal["fan"]["pitch_mm"]
+    out = []
+    for i, H in enumerate(cal["homographies"]):
+        if i == REF:
+            out.append(np.eye(3).tolist())
+            continue
+        info = cal["fan"]["cameras"][NAMES[i]]
+        C = np.array(info.get("center_mm") or [(i % 3 - 1) * pitch, (i // 3 - 1) * pitch, 0.0])
+        M = Kinv @ np.linalg.inv(np.array(H)) @ K
+        M /= np.cbrt(np.linalg.det(M))                                    # 호모그래피의 크기 배수를 없앤다
+        R = M @ np.linalg.inv(np.eye(3) - np.outer(C, n) / d_old)
+        U, _, Vt = np.linalg.svd(R)
+        R = U @ Vt                                                        # 가장 가까운 회전 행렬로
+        Hn = np.linalg.inv(K @ R @ (np.eye(3) - np.outer(C, n) / d_new) @ Kinv)
+        out.append((Hn / Hn[2, 2]).tolist())
+    cal["homographies"] = out
+    cal["fan"] = dict(cal["fan"], plane_m=args.plane_m, replaned_from=str(src))
+    dst = run / f"fan_calibration_{args.plane_m:g}m.json"
+    dst.write_text(json.dumps(cal, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"   평면 {d_old / 1000:g}m → {args.plane_m:g}m : {dst}", flush=True)
+
+
 def stills(args):
     """동영상 대신 그림 몇 장: fov_compare.make_figures 로 "통합 영상 + 테두리"와 "가운데 1대 | 3x3 통합" 나란히 그림.
     프레임은 사람이 가장 적게 가린 것(가운데 카메라가 가장 밝은 것)과 --frames 로 준 것."""
     run = Path(args.folder)
     import fov_compare as F
-    calibration = json.loads((run / "fan_calibration.json").read_text(encoding="utf-8"))
+    cal_path = Path(args.calibration) if args.calibration else run / "fan_calibration.json"
+    calibration = json.loads(cal_path.read_text(encoding="utf-8"))
     frames = sorted(p for p in (run / "raw").iterdir() if p.is_dir())
     picks = [int(v) for v in args.frames.split(",")] if args.frames else []
     if not args.frames or args.auto:
         bright = [float(cv2.imread(str(f / "cam_1_1.jpg"), cv2.IMREAD_GRAYSCALE)[::8, ::8].mean()) for f in frames]
         picks = [int(np.argmax(bright))] + picks
     fov = F.measure_fov(calibration, F.parse_pitch(str(calibration["fan"]["pitch_mm"])), calibration["fan"]["plane_m"])
-    out = run / "fan_stills"
+    out = run / (args.out_name or "fan_stills")
     out.mkdir(exist_ok=True)
     layout = None
     for k in picks:
         ims = [cv2.imread(str(frames[k] / f"{n}.jpg")) for n in NAMES]
         if layout is None:
             layout = S.build_layout(calibration, "homography", frames=ims, verbose=False)
-        panorama = S.stitch_frame(ims, layout, "feather")
+            # 방향을 어림한 카메라(체커보드를 못 찾음)는 다른 카메라와 겹치는 곳에서 거의 안 섞는다 → 어긋난 두 겹이 줄어든다.
+            # 섞기는 가중치 합으로 나누므로, 그 카메라만 보는 곳에서는 그대로 나온다.
+            for name in calibration.get("guessed", []):
+                cam = layout["cameras"][NAMES.index(name)]
+                cam["weight"] = cam["weight"] * args.guessed_weight
+        panorama = S.stitch_frame(ims, layout, args.blend)
         single, pair = F.make_figures(ims, layout, panorama, fov)
         S.save_image(out / f"fov_{frames[k].name}.jpg", single)
         S.save_image(out / f"fov_pair_{frames[k].name}.jpg", pair)
@@ -402,8 +442,17 @@ def main():
     p.add_argument("folder")
     p.add_argument("--frames", help="그릴 프레임 번호들 (쉼표). 주지 않으면 사람이 가장 적게 가린 프레임 하나")
     p.add_argument("--auto", action="store_true", help="--frames 와 함께 사람이 가장 적게 가린 프레임도 그린다")
+    p.add_argument("--calibration", help="쓸 calibration (기본: <폴더>/fan_calibration.json)")
+    p.add_argument("--blend", default="feather", choices=["feather", "seam", "none"],
+                   help="feather = 겹친 곳을 섞음(어긋난 물체가 반투명 두 겹), seam = 이음선을 경계로 한 카메라만(두 겹 대신 이음선에서 끊김)")
+    p.add_argument("--out-name", help="그림을 둘 하위 폴더 이름 (기본 fan_stills)")
+    p.add_argument("--guessed-weight", type=float, default=0.02, help="방향을 어림한 카메라의 섞는 가중치 배수 (1 = 다른 카메라와 같게)")
+    p = sub.add_parser("replane", help="맞출 평면 거리만 바꾼 calibration 만들기 (최적화 다시 안 함)")
+    p.add_argument("folder")
+    p.add_argument("--plane-m", type=float, required=True)
+    p.add_argument("--calibration")
     args = parser.parse_args()
-    {"calibrate": calibrate, "render": render, "stills": stills}[args.cmd](args)
+    {"calibrate": calibrate, "render": render, "stills": stills, "replane": replane}[args.cmd](args)
 
 
 if __name__ == "__main__":
