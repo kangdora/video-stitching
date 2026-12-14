@@ -291,6 +291,40 @@ def choose_ball_position(tips: list, radius: float, shape: tuple[int, int]):
     return center, f"프레임 {best[1]}~{best[1] + DWELL_FRAMES - 1} 에서 손이 머묾 (손끝 {tip.round().tolist()})"
 
 
+PALM_BACK = (0.04, 0.12)   # --ball-mode palm: 손끝에서 팔 쪽으로 화면 폭의 이 비율 사이를 손바닥으로 본다 (1536 폭에서 약 60~185픽셀).
+                           # 처음 (0.10, 0.21) 로 했더니 공이 손목·엄지 위에 올라갔다 (HAND_001528)
+PALM_MIN_REACH = 0.30      # 손끝이 들어온 쪽에서 화면 폭의 이 비율 이상 들어와야 손바닥으로 본다 (들어오는 중인 손에 공이 붙지 않게)
+PALM_SINK = 0.55           # 공 아래쪽이 손바닥 윗면보다 반지름의 이 비율만큼 내려앉게 (손가락·손바닥이 공 아랫부분을 가린다)
+PALM_SMOOTH = 0.5          # 프레임 사이 공 자리 흔들림을 줄이는 지수 평균 (새 값의 비율)
+
+
+def palm_anchor(mask: np.ndarray, entry_tip, radius: float, width: int):
+    """--ball-mode palm: 공을 손바닥 위에 올려놓을 자리(가운데 카메라 영상의 픽셀). 손이 없거나 손바닥을 못 찾으면 None.
+
+    손끝에서 팔 쪽으로 PALM_BACK 만큼 들어간 띠를 손바닥으로 보고, 그 띠의 열마다 손 영역의 맨 위(윗면)를 구해 중앙값을 낸다.
+    엄지가 위로 솟은 열이 있어도 중앙값이라 손바닥·손가락 윗면에 맞춰진다. 공 중심은 그 윗면 위로 (1 − PALM_SINK)·반지름.
+    (손이 옆에서 거의 수평으로 들어온다고 보고 화면의 가로·세로 축을 그대로 쓴다)
+    """
+    if entry_tip is None:
+        return None
+    entry, tip = entry_tip
+    ys, xs = np.nonzero(mask)
+    side = 1.0 if tip[0] >= entry[0] else -1.0                     # 손이 왼쪽에서 들어오면 손끝이 오른쪽
+    if (tip[0] - entry[0]) * side < PALM_MIN_REACH * width:
+        return None                                                # 아직 들어오는 중
+    back = (tip[0] - xs) * side
+    sel = (back >= PALM_BACK[0] * width) & (back <= PALM_BACK[1] * width)
+    if sel.sum() < 200:
+        return None
+    cols = {}
+    for x, y in zip(xs[sel], ys[sel]):
+        if y < cols.get(x, 10 ** 9):
+            cols[x] = y
+    top = float(np.median(list(cols.values())))
+    cx = float(np.median(xs[sel]))
+    return np.array([cx, top - (1 - PALM_SINK) * radius])
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 #  명령줄
 # ═══════════════════════════════════════════════════════════════════════════
@@ -307,6 +341,9 @@ def main():
     parser.add_argument("--step", type=int, default=1, help="몇 프레임마다 하나씩 쓸 것인가")
     parser.add_argument("--ball-pos", default="auto", help="공의 자리: auto 또는 가운데 카메라 영상에서의 '가로,세로' (0~1)")
     parser.add_argument("--ball-size", type=float, default=150.0, help="공의 지름 mm")
+    parser.add_argument("--ball-mode", default="fixed", choices=["fixed", "palm"],
+                        help="fixed = 공이 한 자리에 떠 있고 손이 다가와 닿는다. palm = 공이 손바닥 위에 올라앉아 손을 따라 움직인다"
+                             " (손이 없을 때는 마지막 자리에 머문다. 손이 들어오기 전에는 처음 올라앉을 자리에 떠 있다)")
     parser.add_argument("--ball-lift", type=float, default=120.0, help="평면에서 공 중심까지 mm (그림자가 떨어지는 거리)")
     parser.add_argument("--focal-px", type=float, help="픽셀 단위 초점거리 (기본: 캘리브레이션에 적힌 값 또는 렌즈 제원)")
     parser.add_argument("--pitch-mm", default="105")
@@ -381,6 +418,19 @@ def main():
         position = np.array([fx * width, fy * height])
     ball = {"center": stitcher.center_to_canvas_point(*position), "radius": float(radius), "shadow_offset": shadow}
     print(f"   공: 지름 {args.ball_size:.0f}mm = 화면 반지름 {radius:.0f}픽셀, 평면 앞 {args.ball_lift:.0f}mm")
+    palm_positions, held = None, None
+    if args.ball_mode == "palm":
+        anchors = [palm_anchor(m, t, radius, width) for m, t in zip(masks, tips)]
+        held = [a is not None for a in anchors]
+        first_hold = next((a for a in anchors if a is not None), None)
+        if first_hold is None:
+            raise SystemExit("--ball-mode palm: 손바닥을 찾은 프레임이 없습니다")
+        palm_positions, current = [], first_hold.copy()
+        for a in anchors:
+            if a is not None:
+                current = PALM_SMOOTH * a + (1 - PALM_SMOOTH) * current
+            palm_positions.append(current.copy())
+        print(f"   [손바닥 모드] 공이 손바닥 위에 있는 프레임 {sum(held)} / {len(held)}, 처음 자리 ({first_hold[0]:.0f}, {first_hold[1]:.0f})")
 
     # 공의 자리(원)를 캔버스에서 미리 잡아 둔다 → 프레임마다 "원 안의 몇 %가 손인가"를 센다
     canvas_w, canvas_h = layout["canvas_size"]
@@ -406,10 +456,18 @@ def main():
         frames = P.read_set(folder)
         plain = stitcher.stitch(frames)
         hand = stitcher.to_canvas(masks[n])                                    # 0~1, 캔버스 크기
-        overlap = float(hand[disc].mean()) if disc.any() else 0.0
-        touch = overlap >= P.TOUCH_MIN
+        if palm_positions is not None:          # 손바닥 모드: 공이 손을 따라간다. 손바닥 위에 있으면 "닿음"
+            ball = dict(ball, center=stitcher.center_to_canvas_point(*palm_positions[n]))
+            position = palm_positions[n]
+            touch = held[n]
+            moved = float(np.linalg.norm(palm_positions[n] - palm_positions[n - 1])) if n else 0.0
+            overlap = (1.0 / (1.0 + moved)) if touch else 0.0               # 사진 고르기용: 손바닥 위에서 가장 덜 움직인 순간
+        else:
+            overlap = float(hand[disc].mean()) if disc.any() else 0.0
+            touch = overlap >= P.TOUCH_MIN
         result = plain.copy()
-        P.draw_ball_shadow(result, ball)
+        if palm_positions is None:              # 손바닥 위의 공은 벽에 그림자를 드리우지 않는 것으로 (손이 벽에서 멀다)
+            P.draw_ball_shadow(result, ball)
         P.draw_ball(result, ball, P.BALL_TOUCHED if touch else P.BALL_COLOR, ring=touch)
         soft = cv2.GaussianBlur(hand, (0, 0), 1.5)[..., None]                  # 손 가장자리를 1~2픽셀 부드럽게
         result = result * (1 - soft) + plain * soft                            # 손 영역은 공을 그리기 전의 픽셀로 되돌린다 = 손이 공 앞에
@@ -446,7 +504,7 @@ def main():
         S.save_image(out / "still_input_grid.jpg", best[2])
     info = {"raw": str(raw), "frames": len(sets), "fps": fps, "calibration": str(args.calibration), "plane_m": args.plane_m,
             "ball": {"center_in_center_camera_px": [float(position[0]), float(position[1])], "radius_px": float(radius),
-                     "size_mm": args.ball_size, "lift_mm": args.ball_lift, "placement": args.ball_pos},
+                     "size_mm": args.ball_size, "lift_mm": args.ball_lift, "placement": args.ball_pos, "mode": args.ball_mode},
             "range": {"start": args.start, "end": args.end, "step": args.step, "recorded_frames": recorded},
             "hand_frames": int(present), "touch_frames": int(sum(touches)), "overlap": overlaps,
             "stitched_deg": fov["stitched"]["deg"], "center_deg": fov["center"]["deg"],
