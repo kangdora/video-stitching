@@ -2,6 +2,8 @@
 experiments/capture_1x4.py — 1x4 리그 깊이 촬영 도구 (계획: experiments/depth_1x4_plan.md)
 
 카메라 4대(experiments/cameras_1x4.json, 리그 뒤에서 왼→오 [0,0]~[0,3])를 늘 같은 순간에, 원본 3072x2048 PNG 로 찍는다.
+--mapping cameras.json 을 주면 3x3 9대도 같은 방식으로 찍는다(시야각 실험: capture_fov.bat). 미리보기는 배치대로 격자로 놓는다.
+칸마다 "focus" = 영상 가운데 512x512 의 라플라시안 분산(클수록 선명). 같은 장면에서 초점 링을 돌려 가장 큰 값에 맞춘다.
 화면에는 4대를 나란히 띄우고, 체커보드를 찾으면 카메라마다 초록/빨강으로, 판의 기울기(도)와 함께 보여 준다.
 아래 띠에는 6개 쌍(0-1, 1-2, 2-3, 0-2, 1-3, 0-3)마다 "두 카메라 모두 찾은 장 수 / 그중 20도 넘게 기울인 장 수"를
 누적해서 보여 준다(쌍마다 12장 이상, 그중 절반 이상 기울인 것이 목표 → 채우면 초록).
@@ -80,11 +82,20 @@ def draw_countdown(view, left):
     cv2.putText(view, "SAVE IN (space: cancel)", (w // 2 - 190, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
 
 
-def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst):
+def focus_measure(im) -> float:
+    """영상 가운데 512x512 의 라플라시안 분산. 장면이 같을 때만 비교된다(초점 링을 돌리며 가장 큰 값을 찾는 용도)."""
+    h, w = im.shape[:2]
+    crop = cv2.cvtColor(im[h // 2 - 256:h // 2 + 256, w // 2 - 256:w // 2 + 256], cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(crop, cv2.CV_32F).var())
+
+
+def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst, grid=None):
+    """grid = 카메라마다 (행, 열). 행이 2개 이상이면 그 배치대로 격자에 놓는다(3x3). 없으면 한 줄."""
     tiles = []
     for im, name in zip(images, names):
         t = cv2.resize(im, (TILE_W, TILE_W * im.shape[0] // im.shape[1]), interpolation=cv2.INTER_AREA)
         p99, clip = brightness(im)
+        cv2.putText(t, f"focus {focus_measure(im):.0f}", (t.shape[1] - 130, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
         color = (255, 255, 255)
         if show_board:
             c = found.get(name)
@@ -100,7 +111,15 @@ def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, b
         cv2.putText(t, f"p99 {p99:.0f} clip {clip:.2f}%", (8, t.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                     (0, 0, 255) if clip > 0.1 or p99 < 60 else (255, 255, 255), 1)
         tiles.append(t)
-    top = np.hstack(tiles)
+    if grid and max(r for r, _ in grid) > 0:
+        rows, cols = max(r for r, _ in grid) + 1, max(c for _, c in grid) + 1
+        th, tw = tiles[0].shape[:2]
+        top = np.zeros((rows * th, cols * tw, 3), np.uint8)
+        for t, (r, c) in zip(tiles, grid):
+            top[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = t
+            cv2.rectangle(top, (c * tw, r * th), ((c + 1) * tw - 1, (r + 1) * th - 1), (60, 60, 60), 1)
+    else:
+        top = np.hstack(tiles)
     panel = np.zeros((110, top.shape[1], 3), np.uint8)
     cv2.putText(panel, f"exposure {exposure_ms:.0f} ms   saved {saved}   burst {burst}", (10, 28),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
@@ -149,6 +168,7 @@ def main():
         raise SystemExit(f"연결되지 않은 카메라: {missing}")
     order = sorted(mapping.items(), key=lambda kv: tuple(kv[1]))           # [(시리얼, [행, 열]), ...] 왼→오
     names = [f"cam_{r}_{c}" for _, (r, c) in order]
+    grid = [tuple(rc) for _, rc in order]
     profile = load_profile(args.profile) if args.profile else None
     cam_args = types.SimpleNamespace(trigger="software", trigger_line="Line2", exposure_us=args.exposure_us,
                                      gain_db=args.gain_db, timeout_ms=args.timeout_ms, profile_data=profile)
@@ -189,12 +209,12 @@ def main():
             images = grab(mv, cams, args.timeout_ms)
             found, tilts = detect(images)
             stats = pair_stats(record["shots"], names)
-            view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst)
+            view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst, grid)
             if save_at is not None:
                 draw_countdown(view, save_at - time.time())
             cv2.imshow(WINDOW, view)
-            if not sized:                 # 처음 한 번: 창을 화면 폭(1900px 이내)에 맞춘 크기로 (기본 창은 아주 작게 뜬다)
-                scale = min(1.0, 1900 / view.shape[1])
+            if not sized:                 # 처음 한 번: 창을 화면(1900x1000 이내)에 맞춘 크기로 (기본 창은 아주 작게 뜬다)
+                scale = min(1.0, 1900 / view.shape[1], 1000 / view.shape[0])
                 cv2.resizeWindow(WINDOW, int(view.shape[1] * scale), int(view.shape[0] * scale))
                 sized = True
             key = cv2.waitKey(1) & 0xFF
@@ -232,9 +252,10 @@ def main():
                             "exposure_us": exposure, "gain_db": args.gain_db,
                             "found": {k: v is not None for k, v in s_found.items()},
                             "tilt": {k: (None if v is None or v != v else round(v, 1)) for k, v in s_tilts.items()},
-                            "brightness_p99": {name: round(brightness(im)[0], 1) for name, im in zip(names, shot_images)}}
+                            "brightness_p99": {name: round(brightness(im)[0], 1) for name, im in zip(names, shot_images)},
+                            "focus": {name: round(focus_measure(im), 1) for name, im in zip(names, shot_images)}}
                     preview = render(shot_images, names, s_found, s_tilts, not args.no_board, exposure / 1000,
-                                     pair_stats(record["shots"] + [shot], names), n, args.burst)
+                                     pair_stats(record["shots"] + [shot], names), n, args.burst, grid)
                     cv2.imwrite(str(shot_dir / "preview.jpg"), preview, [cv2.IMWRITE_JPEG_QUALITY, 85])
                     (shot_dir / "shot.json").write_text(json.dumps(shot, ensure_ascii=False, indent=1), encoding="utf-8")
                     for f in futures:

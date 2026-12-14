@@ -151,6 +151,16 @@ def gpu_temperature() -> float:
         return 0.0
 
 
+def make_fov(stitcher, args):
+    """--fov: 시야 범위는 캘리브레이션에서 한 번만 재고, 프레임마다 테두리와 글자만 그린다 (fast_stitch.py --fov 와 같은 방식).
+    화면의 (0, 0)은 캔버스의 (0, 0)이고, 그 점이 가운데 카메라 좌표계에서 layout["origin"] 이다."""
+    import fov_compare as F
+    layout = stitcher.layout
+    fov = F.measure_fov(stitcher.calibration, F.parse_pitch(args.pitch_mm), args.distance_m)
+    print(f"   [시야] {F.gain_text(fov)}", flush=True)
+    return F, fov, layout["origin"], stitcher.size[0] / layout["canvas_size"][0]
+
+
 def make_stitcher(calibration, reference_frames, frame_width, args):
     """캘리브레이션과 기준 프레임으로 배치를 만들고 빠른 합성기를 준비한다."""
     print(f"[준비] 배치 계산 ({args.warp}) ...", flush=True)
@@ -333,6 +343,10 @@ def main():
     parser.add_argument("--ar-lift", type=float, help="판 앞으로 띄우는 거리 mm (기본: 물체 크기)")
     parser.add_argument("--ar-occlude", action="store_true",
                         help="손(살색)이 있는 화소에는 물체를 그리지 않아 손이 물체 앞에 있는 것처럼 보이게 한다 (깊이를 쓴 가림이 아니라 손은 늘 앞에 있다고 가정한 눈속임)")
+    parser.add_argument("--fov", action="store_true",
+                        help="스티칭 화면 위에 가운데 카메라 1대의 범위(노랑)와 통합 영상의 범위(초록), 시야각과 배율을 그린다 (fov_compare.py)")
+    parser.add_argument("--pitch-mm", help="--fov 용: 이웃 카메라의 간격 mm ('105' 또는 '가로,세로')")
+    parser.add_argument("--distance-m", type=float, help="--fov 용: 장면까지 줄자로 잰 거리 m")
     parser.add_argument("--sdk-path")
     parser.add_argument("--profile", help="카메라별 색 비율 프로필(JSON). 9대의 색·밝기를 카메라 안에서 맞춘다")
     args = parser.parse_args()
@@ -380,6 +394,7 @@ def main():
             S.check_frame_size(reference[0], calibration)
         stitcher = make_stitcher(calibration, reference, frame_w, args)
         ar = LiveAR(stitcher, args) if args.ar else None
+        fov = make_fov(stitcher, args) if args.fov else None
         ar_start = time.time()
         grabber.pause_event.clear()
 
@@ -418,9 +433,13 @@ def main():
 
             t1 = time.perf_counter()
             panorama = stitcher.stitch(frames)
-            if ar is not None:
+            if ar is not None or fov is not None:
                 panorama = panorama.copy()           # 합성기 안의 버퍼를 건드리지 않게
+            if ar is not None:
                 ar.draw(panorama, time.time() - ar_start)
+            if fov is not None:
+                F, fov_data, fov_origin, fov_scale = fov
+                F.draw_fov(panorama, fov_data, fov_origin, fov_scale)
             t2 = time.perf_counter()
             # 결과물 1 화면: 왼쪽 원본 9장(3x3, 보정 전 그대로) | 오른쪽 스티칭 결과
             canvas = panorama if args.stitched_only else side_by_side(frames, panorama)
@@ -502,6 +521,7 @@ def main():
                     calibration = calibrate_now(frames, run_dir / datetime.now().strftime("recal_%H%M%S"))
                     stitcher = make_stitcher(calibration, frames, frames[0].shape[1], args)
                     ar = LiveAR(stitcher, args) if args.ar else None
+                    fov = make_fov(stitcher, args) if args.fov else None
                     grabber.pause_event.clear()
                 if key == ord("v"):
                     if writer is None:
