@@ -50,6 +50,10 @@ def main():
     parser.add_argument("--binning", type=int, default=2, choices=[1, 2])
     parser.add_argument("--desc", default="", help="장면 설명")
     parser.add_argument("--no-overlap", action="store_true", help="겹침 표시를 끈다")
+    parser.add_argument("--fast", action="store_true",
+                        help="빠르게 받기: 겹침 표시·grid.mp4 를 끄고, 화면은 몇 세트마다 한 번만 그린다(저장은 받은 세트 전부). "
+                             "보통은 화면 그리기·겹침 계산 때문에 초당 3.6세트 정도로 떨어진다")
+    parser.add_argument("--show-every", type=int, default=3, help="--fast 에서 화면을 그리는 간격(세트)")
     parser.add_argument("--mapping", default=str(ROOT / "cameras.json"))
     parser.add_argument("--profile", default=str(ROOT / "experiments" / "camera_profile.json"))
     parser.add_argument("--out", default=str(ROOT / "data" / "fov"))
@@ -66,7 +70,7 @@ def main():
     cam_args = types.SimpleNamespace(trigger="software", trigger_line="Line2", exposure_us=args.exposure_us,
                                      gain_db=args.gain_db, timeout_ms=args.timeout_ms, profile_data=profile)
     record = {"start": datetime.now().isoformat(timespec="seconds"), "desc": args.desc, "exposure_us": args.exposure_us,
-              "gain_db": args.gain_db, "binning": args.binning, "seconds": args.seconds,
+              "gain_db": args.gain_db, "binning": args.binning, "seconds": args.seconds, "fast": args.fast,
               "cameras": [{"name": n, "serial": s, "position": rc, "balance_ratio": (profile or {}).get(s)} for n, (s, rc) in zip(names, order)]}
 
     mv = import_sdk()
@@ -116,8 +120,13 @@ def main():
                 for name, im in zip(names, frames):
                     save_pool.submit(cv2.imwrite, str(folder / f"{name}.jpg"), im, [cv2.IMWRITE_JPEG_QUALITY, 92])
                 index.append({"frame": n, "received_at": received_at})
+            if args.fast and seq % args.show_every and not (now >= rec_until):
+                key = cv2.waitKey(1) & 0xFF
+                if key in (ord("q"), 27):
+                    break
+                continue
             view = C.render(frames, names, {}, {}, False, args.exposure_us / 1000, {}, len(index), 1, grid, tile_pool)
-            if not args.no_overlap:
+            if not args.no_overlap and not args.fast:
                 if job is not None and job.done():
                     overlaps, job = job.result(), None
                 if job is None:
@@ -133,7 +142,7 @@ def main():
             else:
                 status, color = "done", (0, 200, 0)
             cv2.putText(view, status, (10, h - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
-            if recording:
+            if recording and not args.fast:
                 if writer is None:
                     writer = cv2.VideoWriter(str(run_dir / "grid.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 8.0, (view.shape[1], view.shape[0]))
                 writer.write(view)
