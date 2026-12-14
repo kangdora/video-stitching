@@ -103,10 +103,11 @@ def zoom_view(im, name, shape):
     return view
 
 
-def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst, grid=None):
-    """grid = 카메라마다 (행, 열). 행이 2개 이상이면 그 배치대로 격자에 놓는다(3x3). 없으면 한 줄."""
-    tiles = []
-    for im, name in zip(images, names):
+def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst, grid=None, pool=None):
+    """grid = 카메라마다 (행, 열). 행이 2개 이상이면 그 배치대로 격자에 놓는다(3x3). 없으면 한 줄.
+    pool 을 주면 칸 만들기(줄이기·밝기·초점 값)를 카메라마다 동시에 한다 (9대면 0.25초 → 약 0.06초)."""
+    def make_tile(job):
+        im, name = job
         t = cv2.resize(im, (TILE_W, TILE_W * im.shape[0] // im.shape[1]), interpolation=cv2.INTER_AREA)
         p99, clip = brightness(im)
         cv2.putText(t, f"focus {focus_measure(im):.0f}", (t.shape[1] - 130, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
@@ -124,7 +125,9 @@ def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, b
         cv2.putText(t, label, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
         cv2.putText(t, f"p99 {p99:.0f} clip {clip:.2f}%", (8, t.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                     (0, 0, 255) if clip > 0.1 or p99 < 60 else (255, 255, 255), 1)
-        tiles.append(t)
+        return t
+    jobs = list(zip(images, names))
+    tiles = list(pool.map(make_tile, jobs)) if pool is not None else [make_tile(j) for j in jobs]
     if grid and max(r for r, _ in grid) > 0:
         rows, cols = max(r for r, _ in grid) + 1, max(c for _, c in grid) + 1
         th, tw = tiles[0].shape[:2]
@@ -194,7 +197,7 @@ def main():
                "white_balance": "자동 끔(BalanceWhiteAuto=Off), 카메라별 BalanceRatio = profile", "profile": args.profile,
                "board": None if args.no_board else {"inner": args.board, "square_mm_for_display": args.square_mm}}
     record["sessions"].append(session)
-    pool = ThreadPoolExecutor(max_workers=4)
+    pool = ThreadPoolExecutor(max_workers=max(4, min(9, len(mapping))))
     cams = []
     exposure = args.exposure_us
     try:
@@ -220,13 +223,19 @@ def main():
         sized = False
         save_at = None                    # --delay: 저장할 시각 (None = 기다리는 중 아님)
         zoom = None                       # 숫자 키로 고른 카메라 (None = 격자)
+        loop_ms, last = 0.0, time.perf_counter()
         while True:
             images = grab(mv, cams, args.timeout_ms)
             found, tilts = detect(images)
             stats = pair_stats(record["shots"], names)
-            view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst, grid)
+            view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst, grid, pool)
             if zoom is not None:
                 view = zoom_view(images[zoom], names[zoom], view.shape)
+            now = time.perf_counter()
+            loop_ms = (now - last) * 1000 if loop_ms == 0 else 0.8 * loop_ms + 0.2 * (now - last) * 1000
+            last = now
+            cv2.putText(view, f"{loop_ms:.0f} ms/frame", (view.shape[1] - 230, view.shape[0] - 75),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, (180, 180, 180), 2)
             if save_at is not None:
                 draw_countdown(view, save_at - time.time())
             cv2.imshow(WINDOW, view)
@@ -276,7 +285,7 @@ def main():
                             "brightness_p99": {name: round(brightness(im)[0], 1) for name, im in zip(names, shot_images)},
                             "focus": {name: round(focus_measure(im), 1) for name, im in zip(names, shot_images)}}
                     preview = render(shot_images, names, s_found, s_tilts, not args.no_board, exposure / 1000,
-                                     pair_stats(record["shots"] + [shot], names), n, args.burst, grid)
+                                     pair_stats(record["shots"] + [shot], names), n, args.burst, grid, pool)
                     cv2.imwrite(str(shot_dir / "preview.jpg"), preview, [cv2.IMWRITE_JPEG_QUALITY, 85])
                     (shot_dir / "shot.json").write_text(json.dumps(shot, ensure_ascii=False, indent=1), encoding="utf-8")
                     for f in futures:

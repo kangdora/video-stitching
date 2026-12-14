@@ -174,7 +174,17 @@ def load_profile(path: str | None) -> dict | None:
     if not path:
         return None
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    return data["cameras"]
+    cameras = data["cameras"]
+    # 색 비율 1024 = 이득 1배. 1배보다 작은 이득이 걸린 채널은 센서가 포화돼도 255 까지 못 올라가서
+    # 밝게 날아간 곳이 분홍색(초록만 모자람)으로 나온다(2026-12-14 시야각 촬영 때 발견: 초록 859~963).
+    # 카메라 사이의 비율은 그대로 두고, 가장 작은 값이 1024 가 되도록 모두 같은 배수로 올린다(그만큼 밝아지므로 노출을 줄이면 된다).
+    low = min(min(ratios.values()) for ratios in cameras.values())
+    if low < 1024:
+        k = 1024 / low
+        cameras = {serial: {ch: int(round(v * k)) for ch, v in ratios.items()} for serial, ratios in cameras.items()}
+        print(f"[프로필] 가장 작은 색 비율 {low} 이 1024(1배)가 되도록 모두 {k:.3f}배 올림 "
+              f"(1배보다 작은 이득은 밝은 곳을 분홍색으로 만든다). 그만큼 밝아진다", flush=True)
+    return cameras
 
 
 def read_settings(mv, cam) -> list[tuple]:
