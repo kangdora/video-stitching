@@ -343,6 +343,11 @@ def main():
                              "키우면 카메라 경계의 밝기 단차가 덜 보이고, 대신 어긋난 물체가 두 겹으로 보이는 띠가 넓어진다")
     parser.add_argument("--compare", action="store_true",
                         help="원본 9개(3x3)와 스티칭 결과를 좌우로 나란히 보여 준다/저장한다 (결과물 1의 화면)")
+    parser.add_argument("--fov", action="store_true",
+                        help="스티칭 화면 위에 가운데 카메라 1대의 범위(노랑)와 통합 영상의 범위(초록), 시야각과 배율을 표시한다 "
+                             "(fov_compare.py 참고)")
+    parser.add_argument("--pitch-mm", help="--fov 용: 이웃 카메라의 간격 mm (주면 거리를 어림해 시야각 계산에 반영한다)")
+    parser.add_argument("--distance-m", type=float, help="--fov 용: 장면까지 줄자로 잰 거리 m")
     args = parser.parse_args()
 
     calibration = S.load_calibration(args.calibration)
@@ -360,6 +365,14 @@ def main():
         if args.input_scale == 1.0:
             return frame
         return cv2.resize(frame, None, fx=args.input_scale, fy=args.input_scale, interpolation=cv2.INTER_AREA)
+    fov = None
+    if args.fov:
+        # 시야 범위는 캘리브레이션에서 한 번만 재 두고, 프레임마다 테두리와 글자만 그린다 (합성 속도에 거의 영향이 없다).
+        # 화면의 (0, 0)은 캔버스의 (0, 0)이고, 그 점이 가운데 카메라 좌표계에서 layout["origin"] 이다.
+        import fov_compare as F   # 여기서만 쓰므로 필요할 때 불러온다
+        fov = F.measure_fov(calibration, F.parse_pitch(args.pitch_mm), args.distance_m)
+        fov_origin, fov_scale = layout["origin"], stitcher.size[0] / layout["canvas_size"][0]
+        print(f"   [시야] {F.gain_text(fov)}")
     del layout   # 원본 크기의 지도는 더 필요 없다 (메모리를 많이 쓴다)
     print(f"   준비 {time.time() - start:.1f}초, 출력 크기 {stitcher.size[0]}x{stitcher.size[1]}, 장치 {args.device}")
 
@@ -368,6 +381,8 @@ def main():
     # 첫 호출은 준비 작업(GPU 표 올리기 등)이 섞이므로 시간 측정에서 뺀다. 화면 크기를 알아내는 데에도 쓴다.
     small = [prepare(f) for f in first_frames]
     view = stitcher.stitch(small)
+    if fov:
+        F.draw_fov(view, fov, fov_origin, fov_scale)
     if args.compare:
         view = side_by_side(small, view)
     even = (view.shape[1] - view.shape[1] % 2, view.shape[0] - view.shape[0] % 2)   # 동영상 코덱용 짝수 크기
@@ -393,6 +408,8 @@ def main():
         middle = time.perf_counter()
         panorama = stitcher.stitch(frames)
         end = time.perf_counter()
+        if fov:
+            F.draw_fov(panorama, fov, fov_origin, fov_scale)   # 표시 시간은 아래의 "화면 만들기" 쪽에 잡힌다
         view = side_by_side(frames, panorama) if args.compare else panorama
         read_time += loaded - start
         shrink_time += middle - loaded

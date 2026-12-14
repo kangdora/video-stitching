@@ -52,6 +52,7 @@ py -3.12 -m venv .venv
 | `fast_stitch.py` | 화면에 끊김 없이 보여 주기 위한 빠른 합성 (CPU 또는 GPU) |
 | `make_test_data.py` | 실제 리그를 흉내 낸 가짜 데이터와 정답 생성 (평행 카메라, 시차, 밝기 차이, 장착 오차) |
 | `capture_hikrobot.py` | HIKROBOT 카메라 9대 촬영 → `cam_행_열.png` 저장 |
+| `fov_compare.py` | 가운데 카메라 1대와 비교해 통합 영상의 시야가 몇 배 넓어졌는지 재고 그림·영상에 표시한다. 계획은 `experiments/fov_plan.md` |
 | `ar_overlay.py` | 스티칭된 영상 위에 가상 물체(정육면체, 고리)를 원근에 맞게 그린다 |
 | `ar_postprocess.py` | 녹화한 원본 9대 프레임으로 손의 두 겹을 없애고, 손에 가려지는 가상 공을 그린다 (후처리) |
 | `depth_calibrate.py`, `depth.py` | 과제 1-2: 체커보드로 카메라 2대를 보정하고, 평행화 → 시차 → 깊이 지도를 구한다 |
@@ -480,6 +481,30 @@ python ar_postprocess.py <원본 폴더> --calibration calibration.json --refere
   우리 방식이 다루는 시차의 한계는 영상 가로 길이의 4%(3072 기준 123픽셀, 가장 먼 카메라 기준)로 잡아 두었다(`stitch.py`의 `MAX_PARALLAX`).
 - 기존 방식으로 깨끗한 결과를 얻기 쉬운 조건은 **무늬가 많은 평면을, 겹침이 20% 이상 되는 거리에서** 찍는 것이다.
   겹침이 클수록 정렬은 쉬워지고 스티칭으로 넓어지는 비율은 줄어든다.
+
+### 실제 영상에서 잰 값: 가운데 카메라 1대 대비 몇 배인가
+
+`fov_compare.py`가 캘리브레이션 결과에서 두 범위를 구해 비교한다. 노란 테두리가 가운데 카메라 1대, 초록 테두리가 9대를 합친 범위 안에
+들어가는 가장 큰 직사각형이다. 시야각(도)은 렌즈 제원으로 계산한 값이고, 배율은 캘리브레이션만으로 정해진다.
+
+```bash
+python fov_compare.py measure data/real/setC3_plane_blackbg_profile2 --name C3 --pitch-mm 105 --distance-m 1.10
+python fov_compare.py summary output/fov/*/fov.json --pitch-mm 105     # 거리별 표와 그래프
+python fov_compare.py predict --pitch-mm 105                           # 이론값만
+python fast_stitch.py data/video --fov                                 # 동영상에 표시
+```
+
+| 세트 | 거리 | 가운데 1대 | 3x3 통합 | 가로 | 세로 | 넓이 | 이론 (가로 / 세로 / 넓이) |
+|---|---|---|---|---|---|---|---|
+| C3 (판, 검은 배경) | 1.10m (자로 잰 약 110cm) | 16.4° x 11.0° | 26.2° x 22.2° | 1.62배 | 2.04배 | 3.30배 | 1.66 / 1.99 / 3.31 |
+| A4 (판) | 1.15m (영상에서 어림) | 16.4° x 11.0° | 25.4° x 20.9° | 1.56배 | 1.92배 | 2.99배 | 1.63 / 1.95 / 3.18 |
+
+![가운데 카메라 1대와 3x3 통합의 범위](output/figures/fov_1m_A4_pair.jpg)
+
+![거리별 배율: 선은 이론, 점은 측정](output/figures/fov_gain_by_distance.png)
+
+지금까지 잰 것은 약 1.1m 한 거리뿐이다. 더 먼 거리(1.5 / 2.5 / 4m)의 촬영 계획은 `experiments/fov_plan.md`에 있다.
+9대의 방향이 서로 RMS 0.4°쯤 달라서 합친 모양의 가장자리가 들쭉날쭉하고, 안쪽 직사각형은 이론보다 조금 작게 나온다.
 
 ### 구조가 다를 경우
 
