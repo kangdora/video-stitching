@@ -67,6 +67,7 @@ ar_center_touch.py — 넓게 이어 붙인 영상에서 "손으로 가상 공�
         --ball-pos auto         공의 자리. 직접 정하려면 가운데 카메라 영상에서의 위치 "가로,세로" (0~1)
         --ball-size 150         공의 지름 mm
         --debug <폴더>          프레임마다 "가운데 카메라 영상 + 찾은 손 영역" 그림을 저장 (손 찾기가 맞는지 볼 때)
+        --stitched-only         원본 3x3 없이 통합 화면만 영상으로 만든다 (ar_touch_stitched.mp4. 같은 --width 에서 훨씬 크게 보인다)
 
  결과 (--out 폴더, 기본 output/ar_touch)
     ar_touch.mp4          "원본 3x3 | 통합 영상 + 가상 공"
@@ -351,6 +352,7 @@ def main():
     parser.add_argument("--width", type=int, default=1920, help="영상의 가로 픽셀 수")
     parser.add_argument("--out", default="output/ar_touch")
     parser.add_argument("--debug", help="프레임마다 손 영역 확인 그림을 저장할 폴더")
+    parser.add_argument("--stitched-only", action="store_true", help="원본 3x3 없이 통합 화면만 영상으로 만든다")
     args = parser.parse_args()
 
     started = time.time()
@@ -442,8 +444,10 @@ def main():
     grid_aspect = (3 * width + 2 * 6) / (3 * height + 2 * 6)
     view_aspect = (x1 - x0) / (y1 - y0)
     panel_h = int((args.width - gap) / (grid_aspect + view_aspect)) // 2 * 2
+    if args.stitched_only:
+        panel_h = int(args.width / view_aspect) // 2 * 2                      # 통합 화면만: 가로 전체를 통합 화면이 쓴다
     fps = args.fps or (recorded_fps(raw, recorded) or 4.0) / args.step        # 솎아 쓰면 그만큼 느리게 틀어야 실제 속도와 같다
-    path = out / "ar_touch.mp4"
+    path = out / ("ar_touch_stitched.mp4" if args.stitched_only else "ar_touch.mp4")
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (args.width, panel_h))
     if args.debug:
         Path(args.debug).mkdir(parents=True, exist_ok=True)
@@ -474,12 +478,16 @@ def main():
         view_full = np.clip(result[y0:y1, x0:x1], 0, 255).astype(np.uint8)
 
         grid = W.input_grid(frames, 1400)
-        left = cv2.resize(grid, (int(round(panel_h * grid.shape[1] / grid.shape[0])), panel_h), interpolation=cv2.INTER_AREA)
-        view = cv2.resize(view_full, (args.width - gap - left.shape[1], panel_h), interpolation=cv2.INTER_AREA)
-        W.corner_label(view, "Stitched + virtual object")
-        frame_out = np.full((panel_h, args.width, 3), 255, np.uint8)
-        frame_out[:, :left.shape[1]] = left
-        frame_out[:, left.shape[1] + gap:] = view
+        if args.stitched_only:
+            frame_out = cv2.resize(view_full, (args.width, panel_h), interpolation=cv2.INTER_AREA)
+            W.corner_label(frame_out, "Stitched + virtual object")
+        else:
+            left = cv2.resize(grid, (int(round(panel_h * grid.shape[1] / grid.shape[0])), panel_h), interpolation=cv2.INTER_AREA)
+            view = cv2.resize(view_full, (args.width - gap - left.shape[1], panel_h), interpolation=cv2.INTER_AREA)
+            W.corner_label(view, "Stitched + virtual object")
+            frame_out = np.full((panel_h, args.width, 3), 255, np.uint8)
+            frame_out[:, :left.shape[1]] = left
+            frame_out[:, left.shape[1] + gap:] = view
         writer.write(frame_out)
 
         touches.append(bool(touch))
