@@ -57,6 +57,18 @@ fov_compare.py — 가운데 카메라 1대와 비교해 3x3 통합(스티칭) �
  그래서 가까울수록 배율이 크고, 멀어질수록 1배에 가까워진다.
    예) 간격 105mm, 25mm 렌즈:  1.1m 에서 약 1.66배,  4m 에서 약 1.18배  (가로 기준, predict 로 계산)
 
+ 카메라를 바깥쪽으로 조금씩 벌려 놓으면(부채꼴) 사정이 달라진다. 옆 카메라가 θ 도만큼 바깥을 보면
+ 그 카메라의 영상은 거리와 상관없이 θ 도만큼 옆으로 옮겨 붙으므로, 멀리서도 배율이 줄지 않는다.
+
+        통합 범위의 한쪽 끝(거리 1 기준) = 간격 / 거리 + tan(θ + 카메라 1대의 반 시야각)
+        가로 배율                        = 위 값 / tan(카메라 1대의 반 시야각)
+
+ 대신 벌린 만큼 이웃끼리 겹치는 부분이 줄어든다. 게다가 카메라 간격 때문에 생기는 어긋남(간격 / 거리)이 여기에 더해지므로
+ "가까운 거리일수록 겹침이 더 작다". 즉 벌린 배치에는 쓸 수 있는 가장 가까운 거리가 있다 (predict --fan-deg 로 확인).
+ 벌린 각도는 손으로 잴 수 없으므로 영상에서 어림한다: 줄자로 잰 거리와 카메라 간격을 알면
+        θ = atan(옆 카메라 영상이 옮겨진 픽셀 수 / f − 간격 / 거리)
+ 한 거리에서 어림한 θ 로 다른 거리의 배율을 예측해 보고 재어 본 값과 비교하면, 맞춰 넣은 값이 아닌 비교가 된다.
+
 ═══════════════════════════════════════════════════════════════════════════
  실행 방법
 ═══════════════════════════════════════════════════════════════════════════
@@ -69,6 +81,7 @@ fov_compare.py — 가운데 카메라 1대와 비교해 3x3 통합(스티칭) �
 
    # 촬영 전에 이론값만 미리 보기
    python fov_compare.py predict --pitch-mm 105 --distances 0.8,1.1,2,3,4,6
+   python fov_compare.py predict --pitch-mm 105 --fan-deg 9,5      # 옆으로 9도, 위아래로 5도씩 벌렸을 때
 
  measure 의 출력 (output/fov/<이름>/)
    fov.jpg       : 통합 영상 위에 가운데 카메라의 범위(노랑)와 통합 영상의 범위(초록), 시야각과 배율을 표시한 그림
@@ -127,41 +140,50 @@ def focal_pixels(image_width: int, distance_mm: float | None = None) -> float:
     return lens_to_sensor / pixel_mm
 
 
-def predict(distance_mm: float, pitch_mm: tuple[float, float]) -> dict:
-    """거리와 카메라 간격으로 "얼마나 넓어질지"를 미리 계산한다 (광축이 평행하고 간격이 고른 3x3 배열이라고 가정).
+def predict(distance_mm: float, pitch_mm: tuple[float, float], fan_deg: tuple[float, float] = (0.0, 0.0)) -> dict:
+    """거리, 카메라 간격, 벌린 각도로 "얼마나 넓어질지"를 미리 계산한다 (간격과 각도가 고른 3x3 배열이라고 가정).
 
-        배율(센서 위 크기 / 실제 크기) m = 초점거리 / (거리 − 초점거리)
-        카메라 1대가 보는 폭          = 센서 가로 / m
-        통합 영상이 보는 폭           = 카메라 1대가 보는 폭 + 간격 x (열 수 − 1)
-        가로 배율                    = 통합 영상의 폭 / 카메라 1대의 폭
+    fan_deg : 이웃 카메라 사이에 벌어진 각도 (가로, 세로). (0, 0) 이면 광축이 나란한 배열이다.
 
-    이웃 카메라끼리 겹치는 비율 = 1 − 간격 / (카메라 1대가 보는 폭).  이 값이 0 이하이면 영상 사이가 비어서 붙일 수 없다.
-    세로는 센서가 더 짧아서(4.92mm) 가로보다 먼저 겹침이 없어진다.
+    기호 (가로 방향 기준, 세로도 같다. 길이는 모두 "거리 1 만큼 떨어진 평면에서의 길이"로 적는다 = 각도의 tan)
+        t    = tan(카메라 1대의 반 시야각) = 센서 가로 / (2 x 렌즈-센서 거리)
+        끝   = 간격 / 거리 + tan(θ + 반 시야각)        ← 맨 끝 카메라가 보는 범위의 바깥쪽 끝
+        배율 = 끝 / t
+        이웃끼리 겹침 = (t − 간격 / 거리 − tan(θ − 반 시야각)) / (2t)
+                        가운데 카메라의 오른쪽 끝(t)에서 옆 카메라의 왼쪽 끝을 뺀 길이를 1대의 폭(2t)으로 나눈 값.
+                        0 이하이면 영상 사이가 비어서 붙일 수 없다. 세로는 센서가 더 짧아서(4.92mm) 먼저 모자란다.
+
+    θ = 0 이면 "통합 영상의 폭 = 1대의 폭 + 간격 x 2", "겹침 = 1 − 간격 / 1대의 폭" 과 같은 식이 된다.
     """
-    magnification = FOCAL_MM / (distance_mm - FOCAL_MM)
-    scene = (SENSOR_MM[0] / magnification, SENSOR_MM[1] / magnification)             # 카메라 1대가 보는 범위 (mm)
-    span = ((S.GRID_COLS - 1) * pitch_mm[0], (S.GRID_ROWS - 1) * pitch_mm[1])        # 양 끝 카메라 사이의 거리 (mm)
-    stitched = (scene[0] + span[0], scene[1] + span[1])                              # 통합 영상이 보는 범위 (mm)
+    lens_to_sensor = FOCAL_MM * distance_mm / (distance_mm - FOCAL_MM)             # 얇은 렌즈 공식 (focal_pixels 참고)
+    reach = ((S.GRID_COLS - 1) / 2, (S.GRID_ROWS - 1) / 2)                         # 가운데에서 맨 끝 카메라까지 몇 칸인가 (3x3 이면 1칸)
+    center_mm, stitched_mm, center_deg, stitched_deg, gains, overlaps = [], [], [], [], [], []
+    for sensor, pitch, fan, steps in zip(SENSOR_MM, pitch_mm, fan_deg, reach):
+        half = sensor / (2 * lens_to_sensor)                                       # t
+        theta = math.radians(fan)
+        edge = steps * pitch / distance_mm + math.tan(steps * theta + math.atan(half))
+        center_mm.append(round(2 * half * distance_mm, 1))
+        stitched_mm.append(round(2 * edge * distance_mm, 1))
+        center_deg.append(math.degrees(2 * math.atan(half)))
+        stitched_deg.append(math.degrees(2 * math.atan(edge)))
+        gains.append(edge / half)
+        overlaps.append((half - pitch / distance_mm - math.tan(theta - math.atan(half))) / (2 * half))
+    return {"distance_m": distance_mm / 1000, "pitch_mm": list(pitch_mm), "fan_deg": list(fan_deg),
+            "center_mm": center_mm, "stitched_mm": stitched_mm, "center_deg": center_deg, "stitched_deg": stitched_deg,
+            "gain_width": gains[0], "gain_height": gains[1], "gain_area": gains[0] * gains[1], "overlap": overlaps}
 
-    def angle(size_mm):   # 렌즈 자리에서 본, 폭이 size_mm 인 범위의 각도
-        return math.degrees(2 * math.atan(size_mm / (2 * distance_mm)))
 
-    gain_w, gain_h = stitched[0] / scene[0], stitched[1] / scene[1]
-    return {"distance_m": distance_mm / 1000, "pitch_mm": list(pitch_mm),
-            "center_mm": [round(v, 1) for v in scene], "stitched_mm": [round(v, 1) for v in stitched],
-            "center_deg": [angle(scene[0]), angle(scene[1])],
-            "stitched_deg": [angle(stitched[0]), angle(stitched[1])],
-            "gain_width": gain_w, "gain_height": gain_h, "gain_area": gain_w * gain_h,
-            "overlap": [1 - pitch_mm[0] / scene[0], 1 - pitch_mm[1] / scene[1]]}
+def nearest_distance(pitch_mm: tuple[float, float], fan_deg: tuple[float, float] = (0.0, 0.0),
+                     overlap: float = MIN_OVERLAP) -> float | None:
+    """이웃 카메라가 가로·세로 모두 overlap 비율 이상 겹치는 가장 가까운 거리(mm). 어느 거리에서도 안 되면 None.
 
-
-def nearest_distance(pitch_mm: tuple[float, float], overlap: float = MIN_OVERLAP) -> float:
-    """이웃 카메라가 overlap 비율 이상 겹치는 가장 가까운 거리(mm). 가로·세로 중 더 까다로운 쪽(보통 세로)을 따른다.
-
-        겹침 = 1 − 간격 / 보는 폭  ≥ overlap   →   보는 폭 ≥ 간격 / (1 − overlap)
-        보는 폭 = 센서 x (거리 − 초점거리) / 초점거리   이므로   거리 ≥ 초점거리 x (1 + 간격 / ((1 − overlap) x 센서))
+    겹침은 멀수록 커지므로(간격 / 거리 가 줄어든다) 가까운 쪽부터 1cm 씩 늘려 가며 처음 만족하는 거리를 찾는다.
+    벌린 각도가 너무 크면 아무리 멀어도 겹침이 모자라서 None 이 된다.
     """
-    return max(FOCAL_MM * (1 + pitch / ((1 - overlap) * sensor)) for pitch, sensor in zip(pitch_mm, SENSOR_MM))
+    for distance in np.arange(300.0, 20000.0, 10.0):
+        if min(predict(float(distance), pitch_mm, fan_deg)["overlap"]) >= overlap:
+            return float(distance)
+    return None
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -250,11 +272,14 @@ def footprint_grid(calibration: dict):
     return float(np.linalg.norm(solution[1])), float(np.linalg.norm(solution[2])), residual
 
 
-def measure_fov(calibration: dict, pitch_mm: tuple[float, float] | None = None, distance_m: float | None = None) -> dict:
+def measure_fov(calibration: dict, pitch_mm: tuple[float, float] | None = None, distance_m: float | None = None,
+                fan_deg: tuple[float, float] | None = None) -> dict:
     """캘리브레이션 결과에서 "가운데 카메라 1대 대비 통합 영상의 범위"를 잰다.
 
     pitch_mm   : 이웃 카메라의 간격 (가로, 세로) mm. 자로 잰 값. 주면 거리를 어림하고 이론값과 비교한다.
-    distance_m : 장면(기준 평면)까지의 거리 m. 줄자로 잰 값. 주지 않으면 간격과 영상에서 어림한다.
+    distance_m : 장면(기준 평면)까지의 거리 m. 줄자로 잰 값. 주지 않으면 간격과 영상에서 어림한다 (광축이 나란할 때만 맞는다).
+    fan_deg    : 이웃 카메라 사이에 벌어진 각도 (가로, 세로). 이론값 계산에만 쓴다. 주지 않으면 나란한 배열(0, 0)로 계산한다.
+                 간격과 줄자 거리를 둘 다 주면, 영상에서 어림한 벌림 각도를 결과의 "fan_deg_estimated" 에 적어 준다.
 
     거리를 어림하는 식: 옆 카메라로 한 칸 갈 때 영상이 b 픽셀 옮겨지고 실제 간격이 B mm 라면,
         배율 m = (b x 픽셀 크기) / B   이고   거리 = 초점거리 x (1 + 1/m)
@@ -287,6 +312,12 @@ def measure_fov(calibration: dict, pitch_mm: tuple[float, float] | None = None, 
     else:
         distance, source = None, None
     focal = focal_pixels(width, distance * 1000 if distance else None)
+    # 벌어진 각도의 어림: 옆 카메라의 영상이 옮겨진 양(step) 중에서 카메라 간격 때문에 생기는 몫(간격 / 거리)을 빼면
+    # 나머지는 카메라가 바깥을 보고 있어서 생긴 것이다. 나란한 배열이면 0에 가깝게 나온다.
+    fan_estimated = None
+    if pitch_mm and distance_m:
+        fan_estimated = [math.degrees(math.atan(step / focal - pitch / (distance_m * 1000)))
+                         for pitch, step in zip(pitch_mm, (step_x, step_y))]
 
     def degrees(x0, y0, x1, y1):   # 가운데 카메라의 렌즈 자리(영상 한가운데 방향이 정면)에서 본 각도
         cx, cy = width / 2, height / 2
@@ -299,6 +330,7 @@ def measure_fov(calibration: dict, pitch_mm: tuple[float, float] | None = None, 
         "focal_px": focal,
         "distance_m": distance, "distance_source": source, "distance_estimated_m": estimated,
         "pitch_mm": list(pitch_mm) if pitch_mm else None,
+        "fan_deg": list(fan_deg) if fan_deg else None, "fan_deg_estimated": fan_estimated,
         "pitch_px": [step_x, step_y],                          # 옆/아래 카메라로 한 칸 갈 때 영상이 옮겨지는 픽셀 수
         "center": {"rect": [0, 0, width, height], "deg": degrees(0, 0, width, height)},
         "stitched": {"rect": rect, "deg": degrees(*rect), "bbox": bbox, "bbox_deg": degrees(*bbox),
@@ -314,7 +346,7 @@ def measure_fov(calibration: dict, pitch_mm: tuple[float, float] | None = None, 
     }
     fov["gain"]["area"] = fov["gain"]["width"] * fov["gain"]["height"]
     if pitch_mm and distance:
-        fov["theory"] = predict(distance * 1000, pitch_mm)
+        fov["theory"] = predict(distance * 1000, pitch_mm, fan_deg or (0.0, 0.0))
     return fov
 
 
@@ -449,19 +481,31 @@ SERIES = [("width", (224, 125, 37)), ("height", (48, 114, 244)), ("area", (148, 
 INK, INK_SOFT, GRID, AXIS = (25, 25, 25), (102, 102, 102), (231, 231, 231), (194, 194, 194)
 
 
-def draw_chart(records: list[dict], pitch_mm: tuple[float, float], path: Path):
+def draw_chart(records: list[dict], pitch_mm: tuple[float, float], fan_deg: tuple[float, float], path: Path):
     """가로축 = 장면까지의 거리, 세로축 = 가운데 카메라 대비 배율.  선 = 이론값, 점 = 재어 본 값.
 
     점의 모양: 속이 찬 점은 거리를 줄자로 잰 것, 속이 빈 점은 거리를 영상에서 어림한 것이다
     (어림한 거리의 점은 이론 곡선 위에 놓일 수밖에 없으므로 "이론과 맞는다"는 근거가 되지 못한다).
     """
     W, H = 1600, 1000
-    left, right, top, bottom = 130, 60, 140, 120
+    left, right, top, bottom = 130, 60, 230, 120
     chart = np.full((H, W, 3), 255, np.uint8)
 
-    near = nearest_distance(pitch_mm) / 1000                                   # 이론 곡선을 그리기 시작하는 거리
-    far = max([6.0] + [r["distance_m"] * 1.15 for r in records if r.get("distance_m")])
-    start = predict(near * 1000, pitch_mm)
+    # 이론 곡선을 어디서부터 그릴 것인가.
+    #   touch : 이웃끼리 겹침이 0이 되는 거리. 이보다 가까우면 영상 사이가 비므로 배율 자체가 의미 없다.
+    #   enough: 이웃끼리 MIN_OVERLAP 이상 겹치는 거리. 특징점으로 맞추려면 이 정도는 필요하다고 본 기준이다.
+    # 보통은 enough 부터 그리되, 그보다 가까운 곳에서 잰 점이 있으면 그 점 아래까지는 선을 이어 준다(비교할 수 있게).
+    touch = nearest_distance(pitch_mm, fan_deg, 0.0)
+    enough = nearest_distance(pitch_mm, fan_deg)
+    if touch is None:
+        raise SystemExit(f"벌린 각도 {fan_deg} 에서는 어느 거리에서도 이웃 카메라의 영상이 겹치지 않습니다.")
+    measured = [r["distance_m"] for r in records if r.get("distance_m")]
+    candidates = ([enough / 1000] if enough else []) + [0.9 * d for d in measured]
+    if not candidates:
+        raise SystemExit(f"벌린 각도 {fan_deg} 에서는 이웃끼리 {MIN_OVERLAP:.0%} 이상 겹치는 거리가 없고, 잰 점도 없어 그릴 것이 없습니다.")
+    begin = max(min(candidates), touch / 1000 * 1.02)      # 겹침이 0이 되는 거리보다는 조금 먼 곳부터
+    far = max([6.0] + [d * 1.15 for d in measured])
+    start = predict(begin * 1000, pitch_mm, fan_deg)
     top_value = math.ceil(max([start["gain_area"]] + [r["gain"]["area"] for r in records]) + 0.2)
 
     def px(distance, value):   # 자료 값 → 그림의 픽셀
@@ -480,18 +524,42 @@ def draw_chart(records: list[dict], pitch_mm: tuple[float, float], path: Path):
         cv2.putText(chart, f"{meter}", (x - 8, y0 + 40), FONT, 0.75, INK_SOFT, 2, cv2.LINE_AA)
     cv2.putText(chart, "distance to the scene (m)", (left + (W - left - right) // 2 - 170, H - 30), FONT, 0.8, INK_SOFT, 2, cv2.LINE_AA)
     cv2.putText(chart, "FOV gain over the center camera, by distance", (left - 70, 52), FONT, 1.15, INK, 2, cv2.LINE_AA)
-    cv2.putText(chart, f"3x3 parallel array, camera pitch {pitch_mm[0]:g} x {pitch_mm[1]:g} mm, {FOCAL_MM:g} mm lens.  x1 = center camera alone",
+    layout_text = "parallel" if not any(fan_deg) else f"fanned out {fan_deg[0]:.1f} x {fan_deg[1]:.1f} deg per step"
+    cv2.putText(chart, f"3x3 array ({layout_text}), camera pitch {pitch_mm[0]:g} x {pitch_mm[1]:g} mm, {FOCAL_MM:g} mm lens.  x1 = center camera alone",
                 (left - 70, 96), FONT, 0.75, INK_SOFT, 2, cv2.LINE_AA)
 
+    # 범례: 그림 위쪽에 두 줄 (곡선이 어디로 지나가든 겹치지 않는다). 첫 줄 = 색의 뜻, 둘째 줄 = 선과 점의 뜻.
+    x = left - 70
+    for name, color in SERIES:
+        label = name + (" (width x height)" if name == "area" else "")
+        cv2.line(chart, (x, 140), (x + 44, 140), color, 5, cv2.LINE_AA)
+        cv2.putText(chart, label, (x + 56, 148), FONT, 0.7, INK, 2, cv2.LINE_AA)
+        x += 56 + cv2.getTextSize(label, FONT, 0.7, 2)[0][0] + 50
+    x = left - 70
+    for kind, label in (("line", "line: thin-lens prediction"), ("dot", "dot: measured, distance by tape"),
+                        ("ring", "ring: measured, distance estimated from pitch")):
+        if kind == "line":
+            cv2.line(chart, (x, 182), (x + 44, 182), INK_SOFT, 3, cv2.LINE_AA)
+        else:
+            cv2.circle(chart, (x + 22, 182), 10, INK_SOFT, -1, cv2.LINE_AA)
+            if kind == "ring":
+                cv2.circle(chart, (x + 22, 182), 5, (255, 255, 255), -1, cv2.LINE_AA)
+        cv2.putText(chart, label, (x + 56, 190), FONT, 0.7, INK, 2, cv2.LINE_AA)
+        x += 56 + cv2.getTextSize(label, FONT, 0.7, 2)[0][0] + 50
+
     # 이론 곡선
-    distances = np.linspace(near, far, 400)
-    theory = [predict(d * 1000, pitch_mm) for d in distances]
+    distances = np.linspace(begin, far, 400)
+    theory = [predict(d * 1000, pitch_mm, fan_deg) for d in distances]
+    labelled: list[int] = []                                    # 이미 이름을 적은 높이들 (글자끼리 겹치지 않게)
     for name, color in SERIES:
         line = np.array([px(d, t[f"gain_{name}"]) for d, t in zip(distances, theory)], np.int32)
         cv2.polylines(chart, [line], False, color, 3, cv2.LINE_AA)
-        # 선의 왼쪽 끝(서로 가장 멀리 떨어진 곳)에 이름을 직접 적는다. 글자는 색이 아니라 검정 계열로.
+        # 선의 왼쪽 끝에 이름을 직접 적는다 (글자는 색이 아니라 검정 계열로). 두 선이 붙어 있어 글자가 겹치면 적지 않는다:
+        # 그때는 위의 범례가 구분해 준다.
         x, y = line[0]
-        cv2.putText(chart, name, (x - 12 - cv2.getTextSize(name, FONT, 0.75, 2)[0][0], y + 8), FONT, 0.75, INK, 2, cv2.LINE_AA)
+        if all(abs(y - other) >= 30 for other in labelled):
+            cv2.putText(chart, name, (x - 12 - cv2.getTextSize(name, FONT, 0.75, 2)[0][0], y + 8), FONT, 0.75, INK, 2, cv2.LINE_AA)
+            labelled.append(int(y))
 
     # 재어 본 값
     for record in records:
@@ -504,43 +572,29 @@ def draw_chart(records: list[dict], pitch_mm: tuple[float, float], path: Path):
             if record.get("distance_source") != "tape":
                 cv2.circle(chart, center, 5, (255, 255, 255), -1, cv2.LINE_AA)     # 속이 빈 점 = 어림한 거리
 
-    # 범례 (오른쪽 위의 빈 곳)
-    lx, ly = W - right - 560, top + 20
-    rows = [("line", "line: thin-lens prediction"), ("dot", "dot: measured, distance by tape"),
-            ("ring", "ring: measured, distance estimated from pitch")]
-    for i, (kind, text) in enumerate(rows):
-        y = ly + i * 40
-        if kind == "line":
-            cv2.line(chart, (lx, y), (lx + 44, y), INK_SOFT, 3, cv2.LINE_AA)
-        else:
-            cv2.circle(chart, (lx + 22, y), 10, INK_SOFT, -1, cv2.LINE_AA)
-            if kind == "ring":
-                cv2.circle(chart, (lx + 22, y), 5, (255, 255, 255), -1, cv2.LINE_AA)
-        cv2.putText(chart, text, (lx + 60, y + 8), FONT, 0.7, INK, 2, cv2.LINE_AA)
-    for i, (name, color) in enumerate(SERIES):
-        y = ly + (len(rows) + i) * 40
-        cv2.line(chart, (lx, y), (lx + 44, y), color, 5, cv2.LINE_AA)
-        cv2.putText(chart, name + (" (width x height)" if name == "area" else ""), (lx + 60, y + 8), FONT, 0.7, INK, 2, cv2.LINE_AA)
-
     # 이 거리보다 가까우면 이웃끼리 충분히 겹치지 않는다는 표시
-    x, y = px(near, 1.0)
-    cv2.line(chart, (x, y), (x, y + 8), INK_SOFT, 2, cv2.LINE_AA)
-    cv2.putText(chart, f"closer than {near:.2f} m: neighbours overlap < {MIN_OVERLAP:.0%}", (x - 40, y + 78), FONT, 0.6, INK_SOFT, 1, cv2.LINE_AA)
+    if enough and enough / 1000 < far:
+        x, y = px(enough / 1000, 1.0)
+        note = f"closer than {enough / 1000:.2f} m: neighbours overlap < {MIN_OVERLAP:.0%}"
+        cv2.line(chart, (x, y), (x, y + 8), INK_SOFT, 2, cv2.LINE_AA)
+        note_x = max(left, min(x - 40, W - right - cv2.getTextSize(note, FONT, 0.6, 1)[0][0]))
+        cv2.putText(chart, note, (note_x, y + 78), FONT, 0.6, INK_SOFT, 1, cv2.LINE_AA)
     S.save_image(path, chart)
 
 
 def summary_table(records: list[dict]) -> str:
     """거리별 결과를 마크다운 표로. 그래프의 숫자를 그대로 읽을 수 있게 한다."""
-    lines = ["| 세트 | 거리 (m) | 거리 출처 | 가운데 1대 | 3x3 통합 | 가로 | 세로 | 넓이 | 이론 (가로 / 세로 / 넓이) | 방향 차이 RMS / 최대 |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| 세트 | 거리 (m) | 거리 출처 | 가운데 1대 | 3x3 통합 | 가로 | 세로 | 넓이 | 이론 (가로 / 세로 / 넓이) | 벌림 각도 어림 (가로 / 세로) | 방향 차이 RMS / 최대 |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in records:
-        gain, theory = r["gain"], r.get("theory")
+        gain, theory, fan = r["gain"], r.get("theory"), r.get("fan_deg_estimated")
         source = {"tape": "줄자", "estimated": "간격으로 어림"}.get(r.get("distance_source"), "-")
         lines.append(
             f"| {r['name']} | {r['distance_m']:.2f} | {source} "
             f"| {r['center']['deg'][0]:.1f}° x {r['center']['deg'][1]:.1f}° | {r['stitched']['deg'][0]:.1f}° x {r['stitched']['deg'][1]:.1f}° "
             f"| {gain['width']:.2f}배 | {gain['height']:.2f}배 | {gain['area']:.2f}배 "
             + (f"| {theory['gain_width']:.2f} / {theory['gain_height']:.2f} / {theory['gain_area']:.2f} " if theory else "| - ")
+            + (f"| {fan[0]:.1f}° / {fan[1]:.1f}° " if fan else "| - ")
             + f"| {r['pointing_deg']['rms']:.2f}° / {r['pointing_deg']['max']:.2f}° |")
     return "\n".join(lines)
 
@@ -571,7 +625,7 @@ def run_measure(args):
         calibration, _ = S.run_calibration(frames, args.feature)
         (out / "calibration.json").write_text(json.dumps(calibration), encoding="utf-8")
 
-    fov = measure_fov(calibration, parse_pitch(args.pitch_mm), args.distance_m)
+    fov = measure_fov(calibration, parse_pitch(args.pitch_mm), args.distance_m, parse_pitch(args.fan_deg))
     fov["name"] = name
     fov["folder"] = str(args.folder)
 
@@ -597,8 +651,14 @@ def run_measure(args):
           f"   → 가로 {gain['bbox_width']:.2f}배, 세로 {gain['bbox_height']:.2f}배, 실제로 덮인 넓이 {gain['union_area']:.2f}배")
     if "theory" in fov:
         t = fov["theory"]
-        print(f"   이론값             : {t['stitched_deg'][0]:.1f}° x {t['stitched_deg'][1]:.1f}°"
+        assumed = f"벌림 {t['fan_deg'][0]:g}° x {t['fan_deg'][1]:g}°" if any(t["fan_deg"]) else "나란한 배열"
+        print(f"   이론값 ({assumed}) : {t['stitched_deg'][0]:.1f}° x {t['stitched_deg'][1]:.1f}°"
               f"   → 가로 {t['gain_width']:.2f}배, 세로 {t['gain_height']:.2f}배, 넓이 {t['gain_area']:.2f}배")
+    if fov["fan_deg_estimated"]:
+        est = fov["fan_deg_estimated"]
+        print(f"   벌어진 각도 (어림) : 이웃 사이 가로 {est[0]:.1f}°, 세로 {est[1]:.1f}°  (줄자 거리와 간격으로 계산. 나란하면 0°)")
+        if max(abs(v) for v in est) > 0.5 and not fov["fan_deg"]:
+            print("      ※ 카메라가 벌어져 있다. 위의 이론값은 나란한 배열 기준이라 맞지 않는다. --fan-deg 가로,세로 를 주면 그 각도로 계산한다.")
     print(f"   이웃끼리 겹침      : 가로 {fov['overlap'][0]:.0%}, 세로 {fov['overlap'][1]:.0%}")
     print(f"   카메라 방향 차이   : RMS {fov['pointing_deg']['rms']:.2f}°, 최대 {fov['pointing_deg']['max']:.2f}° (고른 격자에서 벗어난 양을 각도로 환산)")
     print(f"저장: {out / 'fov.jpg'}, {out / 'fov_pair.jpg'}, {out / 'fov.json'}")
@@ -613,8 +673,9 @@ def run_summary(args):
     pitch = pitch or tuple(records[0]["pitch_mm"] or ()) or None
     if not pitch:
         raise SystemExit("카메라 간격을 알아야 이론 곡선을 그릴 수 있습니다. --pitch-mm 을 주세요.")
+    fan = parse_pitch(args.fan_deg) or (0.0, 0.0)
     out = Path(args.out)
-    draw_chart(records, pitch, out)
+    draw_chart(records, pitch, fan, out)
     table = summary_table(records)
     out.with_suffix(".md").write_text(table + "\n", encoding="utf-8")
     print(table)
@@ -623,13 +684,16 @@ def run_summary(args):
 
 def run_predict(args):
     pitch = parse_pitch(args.pitch_mm)
-    print(f"카메라 간격 {pitch[0]:g} x {pitch[1]:g} mm, 렌즈 {FOCAL_MM:g} mm, 센서 {SENSOR_MM[0]:.2f} x {SENSOR_MM[1]:.2f} mm")
-    print(f"이웃끼리 {MIN_OVERLAP:.0%} 이상 겹치는 가장 가까운 거리: {nearest_distance(pitch) / 1000:.2f} m "
-          f"(겹침이 0이 되는 거리: {nearest_distance(pitch, 0.0) / 1000:.2f} m)")
+    fan = parse_pitch(args.fan_deg) or (0.0, 0.0)
+    print(f"카메라 간격 {pitch[0]:g} x {pitch[1]:g} mm, 벌린 각도 {fan[0]:g}° x {fan[1]:g}°, 렌즈 {FOCAL_MM:g} mm, "
+          f"센서 {SENSOR_MM[0]:.2f} x {SENSOR_MM[1]:.2f} mm")
+    for need in (0.3, MIN_OVERLAP, 0.0):
+        near = nearest_distance(pitch, fan, need)
+        print(f"이웃끼리 {need:.0%} 이상 겹치는 가장 가까운 거리: " + (f"{near / 1000:.2f} m" if near else "없음 (각도가 너무 크다)"))
     print("| 거리 (m) | 1대가 보는 범위 (m) | 통합이 보는 범위 (m) | 1대 시야각 | 통합 시야각 | 가로 | 세로 | 넓이 | 이웃 겹침 (가로 / 세로) |")
     print("|---|---|---|---|---|---|---|---|---|")
     for distance in [float(v) for v in args.distances.split(",")]:
-        t = predict(distance * 1000, pitch)
+        t = predict(distance * 1000, pitch, fan)
         print(f"| {distance:g} | {t['center_mm'][0] / 1000:.2f} x {t['center_mm'][1] / 1000:.2f} "
               f"| {t['stitched_mm'][0] / 1000:.2f} x {t['stitched_mm'][1] / 1000:.2f} "
               f"| {t['center_deg'][0]:.1f}° x {t['center_deg'][1]:.1f}° | {t['stitched_deg'][0]:.1f}° x {t['stitched_deg'][1]:.1f}° "
@@ -648,6 +712,7 @@ def main():
     p.add_argument("--out", default="output/fov", help="결과를 둘 폴더")
     p.add_argument("--pitch-mm", help="이웃 카메라의 간격 mm. 가로·세로가 다르면 '105,104' 처럼")
     p.add_argument("--distance-m", type=float, help="장면(기준 평면)까지 줄자로 잰 거리 m")
+    p.add_argument("--fan-deg", help="이웃 카메라 사이에 벌어진 각도 '가로,세로' (이론값 계산용. 주지 않으면 나란한 배열로 계산)")
     p.add_argument("--warp", default="homography", choices=["homography", "apap", "sweep"], help="표시할 통합 영상의 정렬 방식")
     p.add_argument("--blend", default="feather", choices=["feather", "seam", "none"])
     p.add_argument("--feature", default="sift", choices=["sift", "orb"])
@@ -656,11 +721,13 @@ def main():
     p = sub.add_parser("summary", help="여러 거리의 fov.json 을 모아 표와 그래프로")
     p.add_argument("results", nargs="+", help="measure 가 만든 fov.json 들")
     p.add_argument("--pitch-mm", help="이론 곡선에 쓸 카메라 간격 (기본: 첫 결과에 적힌 값)")
+    p.add_argument("--fan-deg", help="이론 곡선에 쓸 벌림 각도 '가로,세로' (기본: 나란한 배열)")
     p.add_argument("--out", default="output/figures/fov_gain_by_distance.png")
     p.set_defaults(run=run_summary)
 
     p = sub.add_parser("predict", help="거리별 이론값 표 (촬영 전에 미리 보기)")
     p.add_argument("--pitch-mm", default="105")
+    p.add_argument("--fan-deg", help="이웃 카메라 사이에 벌어진 각도 '가로,세로' (기본: 나란한 배열)")
     p.add_argument("--distances", default="0.8,1.1,2,3,4,6", help="쉼표로 나눈 거리 m")
     p.set_defaults(run=run_predict)
 
