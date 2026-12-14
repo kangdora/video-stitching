@@ -1,0 +1,131 @@
+{
+ "start": "2026-12-15T00:15:28",
+ "desc": "가상 물체 손 영상 2회차: 처음 4초 빈 장면, 손은 아래에서 가운데 칸으로",
+ "exposure_us": 12500.0,
+ "gain_db": 0.0,
+ "binning": 2,
+ "seconds": 25.0,
+ "fast": true,
+ "cameras": [
+  {
+   "name": "cam_0_0",
+   "serial": "00K90800437",
+   "position": [
+    0,
+    0
+   ],
+   "balance_ratio": {
+    "Red": 2311,
+    "Green": 1326,
+    "Blue": 2468
+   }
+  },
+  {
+   "name": "cam_0_1",
+   "serial": "00K90800451",
+   "position": [
+    0,
+    1
+   ],
+   "balance_ratio": {
+    "Red": 2608,
+    "Green": 1454,
+    "Blue": 2688
+   }
+  },
+  {
+   "name": "cam_0_2",
+   "serial": "00K90800435",
+   "position": [
+    0,
+    2
+   ],
+   "balance_ratio": {
+    "Red": 2136,
+    "Green": 1221,
+    "Blue": 2255
+   }
+  },
+  {
+   "name": "cam_1_0",
+   "serial": "00K90800456",
+   "position": [
+    1,
+    0
+   ],
+   "balance_ratio": {
+    "Red": 1993,
+    "Green": 1137,
+    "Blue": 2092
+   }
+  },
+  {
+   "name": "cam_1_1",
+   "serial": "00K90800439",
+   "position": [
+    1,
+    1
+   ],
+   "balance_ratio": {
+    "Red": 2063,
+    "Green": 1148,
+    "Blue": 2073
+   }
+  },
+  {
+   "name": "cam_1_2",
+   "serial": "00K90800440",
+   "position": [
+    1,
+    2
+   ],
+   "balance_ratio": {
+    "Red": 2501,
+    "Green": 1396,
+    "Blue": 2531
+   }
+  },
+  {
+   "name": "cam_2_0",
+   "serial": "00K90800422",
+   "position": [
+    2,
+    0
+   ],
+   "balance_ratio": {
+    "Red": 1837,
+    "Green": 1039,
+    "Blue": 1922
+   }
+  },
+  {
+   "name": "cam_2_1",
+   "serial": "00K90800447",
+   "position": [
+    2,
+    1
+   ],
+   "balance_ratio": {
+    "Red": 1786,
+    "Green": 1024,
+    "Blue": 1904
+   }
+  },
+  {
+   "name": "cam_2_2",
+   "serial": "00K90800445",
+   "position": [
+    2,
+    2
+   ],
+   "balance_ratio": {
+    "Red": 1990,
+    "Green": 1131,
+    "Blue": 2112
+   }
+  }
+ ],
+ "fps": 12.97,
+ "end": "2026-12-15T00:16:17",
+ "frames": 325
+}
