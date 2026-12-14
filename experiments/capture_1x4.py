@@ -10,6 +10,8 @@ experiments/capture_1x4.py — 1x4 리그 깊이 촬영 도구 (계획: experime
 
     스페이스 : 4대를 같은 순간에 찍어 저장 (--burst N 이면 연달아 N 장: P0x5 처럼 건드리지 않고 여러 장)
                --delay 초 를 주면 스페이스 뒤 그만큼 기다렸다 찍는다(손을 빼고 물러날 시간). 기다리는 중 스페이스 = 취소
+    1 ~ 9    : 그 카메라(배치 순서: 1 = 왼쪽 위 … 9 = 오른쪽 아래)의 가운데를 원본 크기(1:1)로 크게 보기 — 초점 확인용. 0 이나 같은 숫자 = 격자로
+               (격자 미리보기는 속도 때문에 1/6 로 줄인 그림이라 흐려 보인다. 저장은 늘 원본 3072x2048 PNG)
     [ / ]    : 노출 줄이기 / 늘리기 (계획: 세트 사이에 값을 바꾸지 않는다. 바꾸면 기록에 남는다)
     q, Esc   : 끝내기 — 카메라 설정은 원래 값으로 되돌린다
 
@@ -87,6 +89,18 @@ def focus_measure(im) -> float:
     h, w = im.shape[:2]
     crop = cv2.cvtColor(im[h // 2 - 256:h // 2 + 256, w // 2 - 256:w // 2 + 256], cv2.COLOR_BGR2GRAY)
     return float(cv2.Laplacian(crop, cv2.CV_32F).var())
+
+
+def zoom_view(im, name, shape):
+    """숫자 키로 고른 카메라의 가운데를 원본 크기(1:1)로 잘라, 격자 화면과 같은 크기로 보여 준다 (초점 확인용)."""
+    H, W = shape[:2]
+    ch, cw = min(H - 110, im.shape[0]), min(W, im.shape[1])
+    y0, x0 = (im.shape[0] - ch) // 2, (im.shape[1] - cw) // 2
+    view = np.zeros((H, W, 3), np.uint8)
+    view[:ch, :cw] = im[y0:y0 + ch, x0:x0 + cw]
+    cv2.putText(view, f"{name}  1:1 center crop   focus {focus_measure(im):.0f}", (10, H - 72), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+    cv2.putText(view, "0 or same number: back to grid", (10, H - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (200, 200, 200), 2)
+    return view
 
 
 def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst, grid=None):
@@ -205,11 +219,14 @@ def main():
 
         sized = False
         save_at = None                    # --delay: 저장할 시각 (None = 기다리는 중 아님)
+        zoom = None                       # 숫자 키로 고른 카메라 (None = 격자)
         while True:
             images = grab(mv, cams, args.timeout_ms)
             found, tilts = detect(images)
             stats = pair_stats(record["shots"], names)
             view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst, grid)
+            if zoom is not None:
+                view = zoom_view(images[zoom], names[zoom], view.shape)
             if save_at is not None:
                 draw_countdown(view, save_at - time.time())
             cv2.imshow(WINDOW, view)
@@ -220,6 +237,10 @@ def main():
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27) or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
+            if ord("1") <= key <= ord("9") and key - ord("1") < len(images):
+                zoom = None if zoom == key - ord("1") else key - ord("1")
+            if key == ord("0"):
+                zoom = None
             if key in (ord("["), ord("]")):
                 exposure = float(np.clip(exposure * (0.8 if key == ord("[") else 1.25), 1000, 2_000_000))
                 for cam in cams:
