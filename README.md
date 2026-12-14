@@ -55,6 +55,8 @@ py -3.12 -m venv .venv
 | `fov_compare.py` | 가운데 카메라 1대와 비교해 통합 영상의 시야가 몇 배 넓어졌는지 재고 그림·영상에 표시한다. 계획은 `experiments/fov_plan.md` |
 | `ar_overlay.py` | 스티칭된 영상 위에 가상 물체(정육면체, 고리)를 원근에 맞게 그린다 |
 | `ar_postprocess.py` | 녹화한 원본 9대 프레임으로 손의 두 겹을 없애고, 손에 가려지는 가상 공을 그린다 (후처리) |
+| `ar_wide.py` | 넓게 이어 붙인 통합 영상(정지 세트 한 벌) 위에 가상 물체를 놓은 사진과 영상을 만든다. 가운데 카메라 1대의 범위와 시야각도 함께 표시 |
+| `ar_center_touch.py` | 9대 원본 녹화로 "손으로 가상 공을 만지는" 영상을 만든다(후처리). 가운데 카메라의 영역은 가운데 카메라만 써서 손이 두 겹으로 보이지 않게 한다 |
 | `depth_calibrate.py`, `depth.py` | 과제 1-2: 체커보드로 카메라 2대를 보정하고, 평행화 → 시차 → 깊이 지도를 구한다 |
 | `depth_multi.py` | 과제 1-2: 1x4 의 여러 짝이 구한 깊이를 합쳐 2대와 비교한다. 결과는 `experiments/depth_1x4_results.md` |
 | `make_depth_data.py`, `make_depth_figures.py` | 정답 깊이가 있는 가짜 데이터, "입력 영상 / 깊이 지도 / 3D 렌더링" 그림 |
