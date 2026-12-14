@@ -117,8 +117,12 @@ def read_set(folder: Path) -> list[np.ndarray]:
     return [S.read_first_frame(p) for p in S.find_camera_files(str(folder))]
 
 
-def find_hand(current: np.ndarray, background: np.ndarray, seen: np.ndarray):
+def find_hand(current: np.ndarray, background: np.ndarray, seen: np.ndarray,
+              skin_min: float = SKIN_MIN, min_area: int = MIN_AREA):
     """② 카메라 한 대의 편 그림에서 손(판 앞의 물체) 영역을 찾는다. current, background: [h, w, 3] float32.
+
+    skin_min, min_area : 조각을 손으로 인정하는 기준 (살색 픽셀의 비율, 최소 넓이). 기본값은 맨팔을 찍은 녹화에 맞춘 것이다.
+                         긴 소매를 입으면 손과 소매가 한 조각이 되어 살색 비율이 낮아지므로, 그때는 skin_min 을 낮춰 부른다.
 
     반환: (손 영역 [h, w] bool,  빈 판과 달라진 곳 [h, w] bool — 손과 그림자를 모두 포함)
     """
@@ -161,7 +165,7 @@ def find_hand(current: np.ndarray, background: np.ndarray, seen: np.ndarray):
     keep = []
     for label in range(1, count):
         area = stats[label, cv2.CC_STAT_AREA]
-        if area >= MIN_AREA and skin[labels == label].mean() >= SKIN_MIN:
+        if area >= min_area and skin[labels == label].mean() >= skin_min:
             keep.append(label)
     return np.isin(labels, keep) & seen, changed
 
