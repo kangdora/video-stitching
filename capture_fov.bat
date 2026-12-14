@@ -12,6 +12,7 @@ echo  화면에서:  스페이스 = 10초 뒤 9대 저장 (다시 스페이스 = 취소)
 echo             [ ] = 노출 줄이기/늘리기,  q = 끝
 echo  칸마다 focus 숫자: 클수록 선명 (초점 링을 돌려 가장 큰 값에서 멈춤)
 echo  숫자 1~9 = 그 카메라 가운데를 원본 크기로 (1 = 왼쪽 위, 9 = 오른쪽 아래), 0 = 격자로
+echo  칸 경계의 상자 = 이웃끼리 겹침 %%와 각도. 초록 = 스티칭 가능(30%% 이상), 주황 = 아슬아슬, 빨강 = 안 됨
 echo  저장 위치: data\fov\세트이름\shot_번호\
 echo ============================================================
 set NAME=
@@ -25,7 +26,7 @@ set /p MEAS=줄자로 잰 거리 (가운데 카메라 렌즈 앞면 → 대상, 예: 2510mm):
 set /p EXPMS=노출 ms (엔터 = 72):
 if "%EXPMS%"=="" set EXPMS=72
 
-py -3.12 experiments\capture_1x4.py %NAME% --mapping cameras.json --out data\fov --no-board --delay 10 --exposure-us %EXPMS%000 --desc "%DESC%" --measure "%MEAS%"
+py -3.12 experiments\capture_1x4.py %NAME% --mapping cameras.json --out data\fov --no-board --overlap --delay 10 --exposure-us %EXPMS%000 --desc "%DESC%" --measure "%MEAS%"
 
 :end
 echo.

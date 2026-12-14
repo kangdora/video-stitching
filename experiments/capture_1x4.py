@@ -10,6 +10,8 @@ experiments/capture_1x4.py — 1x4 리그 깊이 촬영 도구 (계획: experime
 
     스페이스 : 4대를 같은 순간에 찍어 저장 (--burst N 이면 연달아 N 장: P0x5 처럼 건드리지 않고 여러 장)
                --delay 초 를 주면 스페이스 뒤 그만큼 기다렸다 찍는다(손을 빼고 물러날 시간). 기다리는 중 스페이스 = 취소
+    --overlap: 이웃 카메라끼리(가로·세로) 몇 % 겹치는지와 어긋난 각도를 칸 경계에 실시간으로 표시한다 (각도를 벌린 리그를 맞출 때).
+               초록 = 30% 이상 겹치고 같은 점 20개 이상(스티칭 가능), 주황 = 15~30% 또는 같은 점이 적음, 빨강 = 15% 미만이나 못 맞춤
     1 ~ 9    : 그 카메라(배치 순서: 1 = 왼쪽 위 … 9 = 오른쪽 아래)의 가운데를 원본 크기(1:1)로 크게 보기 — 초점 확인용. 0 이나 같은 숫자 = 격자로
                (격자 미리보기는 속도 때문에 1/6 로 줄인 그림이라 흐려 보인다. 저장은 늘 원본 3072x2048 PNG)
     [ / ]    : 노출 줄이기 / 늘리기 (계획: 세트 사이에 값을 바꾸지 않는다. 바꾸면 기록에 남는다)
@@ -31,6 +33,7 @@ experiments/capture_1x4.py — 1x4 리그 깊이 촬영 도구 (계획: experime
 import argparse
 import json
 import sys
+import threading
 import time
 import types
 from concurrent.futures import ThreadPoolExecutor
@@ -89,6 +92,78 @@ def focus_measure(im) -> float:
     h, w = im.shape[:2]
     crop = cv2.cvtColor(im[h // 2 - 256:h // 2 + 256, w // 2 - 256:w // 2 + 256], cv2.COLOR_BGR2GRAY)
     return float(cv2.Laplacian(crop, cv2.CV_32F).var())
+
+
+OVERLAP_SCALE = 1 / 6            # 겹침 계산은 1/6 크기(512x341)에서 한다
+FOCAL_PX = 10417.0               # 각도 환산용: 25mm / 2.4µm
+_LOCAL = threading.local()       # SIFT 객체는 스레드마다 따로 (여러 스레드가 하나를 같이 쓰지 않게)
+
+
+def _features(im):
+    if not hasattr(_LOCAL, "sift"):
+        _LOCAL.sift = cv2.SIFT_create(1500)
+    small = cv2.resize(im, None, fx=OVERLAP_SCALE, fy=OVERLAP_SCALE, interpolation=cv2.INTER_AREA)
+    gray = cv2.createCLAHE(3.0, (8, 8)).apply(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
+    kp, desc = _LOCAL.sift.detectAndCompute(gray, None)
+    return np.float32([k.pt for k in kp]), desc, gray.shape[::-1]
+
+
+def _pair_overlap(fa, fb):
+    """두 카메라 영상의 겹침. A 의 점을 B 로 옮기는 호모그래피로 A 의 테두리를 B 에 그려, B 화면 넓이 중 몇 %가 A 와 겹치는지."""
+    (pa, da, (w, h)), (pb, db, _) = fa, fb
+    if da is None or db is None or len(pa) < 10 or len(pb) < 10:
+        return {"inliers": 0}
+    matches = cv2.BFMatcher().knnMatch(da, db, k=2)
+    good = [m for m, n in (x for x in matches if len(x) == 2) if m.distance < 0.75 * n.distance]
+    if len(good) < 10:
+        return {"inliers": len(good)}
+    src = pa[[m.queryIdx for m in good]]; dst = pb[[m.trainIdx for m in good]]
+    H, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0)
+    if H is None or np.linalg.det(H[:2, :2]) <= 0:
+        return {"inliers": 0}
+    inliers = int(mask.sum())
+    rect = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    quad = cv2.perspectiveTransform(rect[None], H)[0]
+    if not cv2.isContourConvex(quad.astype(np.float32)):
+        return {"inliers": inliers}
+    area, _ = cv2.intersectConvexConvex(quad, rect)
+    centre = cv2.perspectiveTransform(np.float32([[[w / 2, h / 2]]]), H)[0, 0]
+    dx, dy = (centre - [w / 2, h / 2]) / OVERLAP_SCALE                    # 원본 픽셀
+    return {"inliers": inliers, "overlap": round(float(area / (w * h) * 100), 1),
+            "angle_x": round(float(np.degrees(np.arctan(dx / FOCAL_PX))), 2),
+            "angle_y": round(float(np.degrees(np.arctan(dy / FOCAL_PX))), 2)}
+
+
+def neighbor_overlaps(images, names, grid, pool=None):
+    """격자에서 가로·세로로 이웃한 쌍마다 겹침(%)·같은 점 수·어긋난 각도. {"cam_0_0-cam_0_1": {...}, ...}"""
+    feats = list(pool.map(_features, images)) if pool is not None else [_features(im) for im in images]
+    at = {tuple(rc): k for k, rc in enumerate(grid)}
+    pairs = [(at[(r, c)], at[(r, c + 1)]) for (r, c) in at if (r, c + 1) in at] +             [(at[(r, c)], at[(r + 1, c)]) for (r, c) in at if (r + 1, c) in at]
+    jobs = [(feats[a], feats[b]) for a, b in pairs]
+    results = list(pool.map(lambda j: _pair_overlap(*j), jobs)) if pool is not None else [_pair_overlap(*j) for j in jobs]
+    return {f"{names[a]}-{names[b]}": res for (a, b), res in zip(pairs, results)}
+
+
+def draw_overlaps(view, overlaps, names, grid, tile_w, tile_h):
+    """칸 경계 가운데에 겹침 %와 각도를 그린다. 초록 = 스티칭 가능(30% 이상, 같은 점 20개 이상)."""
+    pos = {n: tuple(rc) for n, rc in zip(names, grid)}
+    for key, o in overlaps.items():
+        a, b = key.split("-")
+        (ra, ca), (rb, cb) = pos[a], pos[b]
+        if ra == rb:                                       # 가로 이웃: 세로 경계선 위
+            x, y, angle = (ca + 1) * tile_w, ra * tile_h + tile_h // 2, o.get("angle_x")
+        else:                                              # 세로 이웃: 가로 경계선 위
+            x, y, angle = ca * tile_w + tile_w // 2, (ra + 1) * tile_h, o.get("angle_y")
+        ov, n = o.get("overlap"), o.get("inliers", 0)
+        if ov is None:
+            text, color = f"-- ({n})", (0, 0, 255)
+        else:
+            text = f"{ov:.0f}% {abs(angle):.1f}d"
+            color = (0, 200, 0) if ov >= 30 and n >= 20 else (0, 160, 255) if ov >= 15 else (0, 0, 255)
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+        cv2.rectangle(view, (x - tw // 2 - 6, y - th // 2 - 8), (x + tw // 2 + 6, y + th // 2 + 8), (0, 0, 0), -1)
+        cv2.rectangle(view, (x - tw // 2 - 6, y - th // 2 - 8), (x + tw // 2 + 6, y + th // 2 + 8), color, 2)
+        cv2.putText(view, text, (x - tw // 2, y + th // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
 
 
 def zoom_view(im, name, shape):
@@ -162,6 +237,7 @@ def main():
     parser.add_argument("--square-mm", type=float, default=8.0, help="칸 한 변 mm (기울기 표시용. 보정에는 실측값을 따로 준다)")
     parser.add_argument("--focal-px", type=float, default=10708.0, help="공칭 초점거리 px (기울기 표시용)")
     parser.add_argument("--burst", type=int, default=1, help="스페이스 한 번에 연달아 찍을 장 수")
+    parser.add_argument("--overlap", action="store_true", help="이웃 카메라끼리의 겹침 %%·각도를 칸 경계에 실시간으로 표시 (각도 맞추기용)")
     parser.add_argument("--delay", type=float, default=0.0, help="스페이스를 누르고 몇 초 뒤에 찍을지 (기다리는 중 스페이스 = 취소)")
     parser.add_argument("--exposure-us", type=float, default=72000.0)
     parser.add_argument("--gain-db", type=float, default=0.0)
@@ -223,12 +299,21 @@ def main():
         sized = False
         save_at = None                    # --delay: 저장할 시각 (None = 기다리는 중 아님)
         zoom = None                       # 숫자 키로 고른 카메라 (None = 격자)
+        overlaps, overlap_job = None, None
+        overlap_exec, overlap_pool = (ThreadPoolExecutor(max_workers=1), ThreadPoolExecutor(max_workers=6)) if args.overlap else (None, None)
         loop_ms, last = 0.0, time.perf_counter()
         while True:
             images = grab(mv, cams, args.timeout_ms)
             found, tilts = detect(images)
             stats = pair_stats(record["shots"], names)
             view = render(images, names, found, tilts, not args.no_board, exposure / 1000, stats, len(record["shots"]), args.burst, grid, pool)
+            if args.overlap:              # 겹침 계산(약 0.3초)은 따로 돌리고, 끝난 가장 최근 결과를 그린다 (화면이 느려지지 않게)
+                if overlap_job is not None and overlap_job.done():
+                    overlaps, overlap_job = overlap_job.result(), None
+                if overlap_job is None:
+                    overlap_job = overlap_exec.submit(neighbor_overlaps, images, names, grid, overlap_pool)
+            if overlaps:
+                draw_overlaps(view, overlaps, names, grid, TILE_W, TILE_W * images[0].shape[0] // images[0].shape[1])
             if zoom is not None:
                 view = zoom_view(images[zoom], names[zoom], view.shape)
             now = time.perf_counter()
@@ -284,8 +369,12 @@ def main():
                             "tilt": {k: (None if v is None or v != v else round(v, 1)) for k, v in s_tilts.items()},
                             "brightness_p99": {name: round(brightness(im)[0], 1) for name, im in zip(names, shot_images)},
                             "focus": {name: round(focus_measure(im), 1) for name, im in zip(names, shot_images)}}
+                    if args.overlap:
+                        shot["overlap"] = neighbor_overlaps(shot_images, names, grid, overlap_pool)
                     preview = render(shot_images, names, s_found, s_tilts, not args.no_board, exposure / 1000,
                                      pair_stats(record["shots"] + [shot], names), n, args.burst, grid, pool)
+                    if shot.get("overlap"):
+                        draw_overlaps(preview, shot["overlap"], names, grid, TILE_W, TILE_W * shot_images[0].shape[0] // shot_images[0].shape[1])
                     cv2.imwrite(str(shot_dir / "preview.jpg"), preview, [cv2.IMWRITE_JPEG_QUALITY, 85])
                     (shot_dir / "shot.json").write_text(json.dumps(shot, ensure_ascii=False, indent=1), encoding="utf-8")
                     for f in futures:
