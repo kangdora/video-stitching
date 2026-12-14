@@ -21,7 +21,7 @@ set /p NAME=세트 이름 (예: F15, F25, F40, L1):
 if "%NAME%"=="" goto end
 set /p DESC=대상 설명 (엔터로 건너뜀):
 set /p MEAS=줄자로 잰 거리 (가운데 카메라 렌즈 앞면 → 대상, 예: 2510mm):
-set /p EXPMS=노출 ms (엔터 = 72, F8 이면 약 290):
+set /p EXPMS=노출 ms (엔터 = 72):
 if "%EXPMS%"=="" set EXPMS=72
 
 py -3.12 experiments\capture_1x4.py %NAME% --mapping cameras.json --out data\fov --no-board --delay 10 --exposure-us %EXPMS%000 --desc "%DESC%" --measure "%MEAS%"
