@@ -491,6 +491,7 @@ python ar_postprocess.py <원본 폴더> --calibration calibration.json --refere
 python fov_compare.py measure data/real/setC3_plane_blackbg_profile2 --name C3 --pitch-mm 105 --distance-m 1.10
 python fov_compare.py summary output/fov/*/fov.json --pitch-mm 105     # 거리별 표와 그래프
 python fov_compare.py predict --pitch-mm 105                           # 이론값만
+python fov_compare.py predict --pitch-mm 105 --fan-deg 9,5             # 카메라를 바깥으로 벌렸을 때 (가로 9°, 세로 5°)
 python fast_stitch.py data/video --fov                                 # 동영상에 표시
 ```
 
@@ -505,6 +506,9 @@ python fast_stitch.py data/video --fov                                 # 동영�
 
 지금까지 잰 것은 약 1.1m 한 거리뿐이다. 더 먼 거리(1.5 / 2.5 / 4m)의 촬영 계획은 `experiments/fov_plan.md`에 있다.
 9대의 방향이 서로 RMS 0.4°쯤 달라서 합친 모양의 가장자리가 들쭉날쭉하고, 안쪽 직사각형은 이론보다 조금 작게 나온다.
+
+카메라를 바깥으로 벌리면 멀리서도 배율이 줄지 않는다(가짜 평면 벽에서 확인: 가로 11°, 세로 7.5°로 벌리면 2.5m에서 42.7° x 30.5°, 넓이 7.5배).
+대신 가까울수록 이웃끼리의 겹침이 줄어서 쓸 수 있는 가장 가까운 거리가 생긴다. 계산과 표는 `experiments/fov_plan.md` 7절에 있다.
 
 ### 구조가 다를 경우
 
