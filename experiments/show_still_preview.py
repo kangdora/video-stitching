@@ -31,6 +31,7 @@ def main():
     parser.add_argument("--exposure-ms", type=float, help="화면 아래에 적을 노출 (기본: 그 폴더 shot.json 의 값)")
     parser.add_argument("--title", help="창 제목 (기본: 촬영 도구와 같게)")
     parser.add_argument("--pair", help="두 카메라만 1x2 로 (예: 1_1,1_2). depth_capture.py 의 화면과 같게 그린다")
+    parser.add_argument("--bg", type=int, default=128, help="창이 그림보다 길쭉할 때 남는 곳(위아래·좌우)을 채울 회색 밝기 0~255")
     args = parser.parse_args()
 
     folder = Path(args.folder)
@@ -53,12 +54,27 @@ def main():
         view = C.render(images, names, {}, {}, False, exposure or 0, {}, 0, 1, grid)
         args.title = args.title or C.WINDOW
 
-    cv2.namedWindow(args.title, cv2.WINDOW_NORMAL)
-    cv2.imshow(args.title, view)
+    # 창 크기를 바꾸거나 최대화하면 그림 비율과 창 비율이 달라 위아래(또는 좌우)가 빈다. OpenCV 는 그 자리를 흰색 등으로 두므로,
+    # 창 크기에 맞춘 회색 바탕 위에 그림을 가운데 놓아 직접 그린다 (사용자 요청: "위아래가 회색으로 되게끔")
+    cv2.namedWindow(args.title, cv2.WINDOW_NORMAL | cv2.WINDOW_FREERATIO)
     scale = min(1.0, 1900 / view.shape[1], 1000 / view.shape[0])
     cv2.resizeWindow(args.title, int(view.shape[1] * scale), int(view.shape[0] * scale))
     print(f"{folder} 의 {len(images)}장을 띄웠습니다 (저장 영상, 카메라 없음). q / Esc / 창 닫기로 끝", flush=True)
+    shown = None
     while True:
+        try:
+            _, _, ww, wh = cv2.getWindowImageRect(args.title)
+        except cv2.error:
+            ww, wh = view.shape[1], view.shape[0]
+        if ww > 0 and wh > 0 and (ww, wh) != shown:
+            canvas = np.full((wh, ww, 3), args.bg, np.uint8)
+            k = min(ww / view.shape[1], wh / view.shape[0])
+            rw, rh = max(1, int(view.shape[1] * k)), max(1, int(view.shape[0] * k))
+            fitted = cv2.resize(view, (rw, rh), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR)
+            y0, x0 = (wh - rh) // 2, (ww - rw) // 2
+            canvas[y0:y0 + rh, x0:x0 + rw] = fitted
+            cv2.imshow(args.title, canvas)
+            shown = (ww, wh)
         key = cv2.waitKey(50) & 0xFF
         if key in (ord("q"), 27) or cv2.getWindowProperty(args.title, cv2.WND_PROP_VISIBLE) < 1:
             break
