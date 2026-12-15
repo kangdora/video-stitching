@@ -31,6 +31,8 @@ def main():
     parser.add_argument("--exposure-ms", type=float, help="화면 아래에 적을 노출 (기본: 그 폴더 shot.json 의 값)")
     parser.add_argument("--title", help="창 제목 (기본: 촬영 도구와 같게)")
     parser.add_argument("--pair", help="두 카메라만 1x2 로 (예: 1_1,1_2). depth_capture.py 의 화면과 같게 그린다")
+    parser.add_argument("--guides", action="store_true",
+                        help="촬영 때의 노란 안내(1x2 경계선·'put the whole board…'·saved, 3x3 focus 글자)를 그린다. 기본은 끔(사진용)")
     parser.add_argument("--bg", type=int, default=128, help="창이 그림보다 길쭉할 때 남는 곳(위아래·좌우)을 채울 회색 밝기 0~255")
     args = parser.parse_args()
 
@@ -46,12 +48,14 @@ def main():
         pair = [tuple(int(v) for v in p.split("_")) for p in args.pair.split(",")]
         by_pos = dict(zip(grid, images))
         horizontal = pair[0][0] == pair[1][0] and pair[1][1] - pair[0][1] == 1
-        sides = ["left", "right"] if horizontal else [None, None]
+        sides = ["left", "right"] if horizontal and args.guides else [None, None]     # 노란 경계선·안내 글자는 --guides 일 때만
         view = np.hstack([D.tile(by_pos[p], f"cam_{p[0]}_{p[1]}", None, (9, 6), False, exposure or 0, side) for p, side in zip(pair, sides)])
-        cv2.putText(view, "saved 0", (view.shape[1] - 170, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+        if args.guides:
+            cv2.putText(view, "saved 0", (view.shape[1] - 170, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
         args.title = args.title or D.WINDOW
     else:
-        view = C.render(images, names, {}, {}, False, exposure or 0, {}, 0, 1, grid)
+        view = C.render(images, names, {}, {}, False, exposure or 0, {}, 0, 1, grid,
+                        accent=(0, 255, 255) if args.guides else (255, 255, 255))           # 노란 글자 대신 흰 글자
         args.title = args.title or C.WINDOW
 
     # 창 크기를 바꾸거나 최대화하면 그림 비율과 창 비율이 달라 위아래(또는 좌우)가 빈다. OpenCV 는 그 자리를 흰색 등으로 두므로,

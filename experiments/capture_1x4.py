@@ -178,14 +178,14 @@ def zoom_view(im, name, shape):
     return view
 
 
-def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst, grid=None, pool=None):
+def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, burst, grid=None, pool=None, accent=(0, 255, 255)):
     """grid = 카메라마다 (행, 열). 행이 2개 이상이면 그 배치대로 격자에 놓는다(3x3). 없으면 한 줄.
     pool 을 주면 칸 만들기(줄이기·밝기·초점 값)를 카메라마다 동시에 한다 (9대면 0.25초 → 약 0.06초)."""
     def make_tile(job):
         im, name = job
         t = cv2.resize(im, (TILE_W, TILE_W * im.shape[0] // im.shape[1]), interpolation=cv2.INTER_AREA)
         p99, clip = brightness(im)
-        cv2.putText(t, f"focus {focus_measure(im):.0f}", (t.shape[1] - 130, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
+        cv2.putText(t, f"focus {focus_measure(im):.0f}", (t.shape[1] - 130, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.55, accent, 2)
         color = (255, 255, 255)
         if show_board:
             c = found.get(name)
@@ -214,7 +214,7 @@ def render(images, names, found, tilts, show_board, exposure_ms, stats, saved, b
         top = np.hstack(tiles)
     panel = np.zeros((110, top.shape[1], 3), np.uint8)
     cv2.putText(panel, f"exposure {exposure_ms:.0f} ms   saved {saved}   burst {burst}", (10, 28),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, accent, 2)
     if show_board:
         x = 10
         for key, s in stats.items():
