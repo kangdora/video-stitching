@@ -44,6 +44,8 @@ def main():
     exposure = args.exposure_ms
     if exposure is None and (folder / "shot.json").exists():
         exposure = json.loads((folder / "shot.json").read_text(encoding="utf-8")).get("exposure_us", 0) / 1000
+    if exposure is None and (folder.parent.parent / "record.json").exists():          # record_raw.py 녹화의 한 프레임(raw/NNNN)
+        exposure = json.loads((folder.parent.parent / "record.json").read_text(encoding="utf-8")).get("exposure_us", 0) / 1000
     if args.pair:
         pair = [tuple(int(v) for v in p.split("_")) for p in args.pair.split(",")]
         by_pos = dict(zip(grid, images))
