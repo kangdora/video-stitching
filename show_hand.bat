@@ -6,7 +6,7 @@ echo ============================================================
 echo  저장한 손 장면 9장을 촬영 화면처럼 띄웁니다 (카메라 연결 필요 없음)
 echo  끝내기: 창에서 q 또는 Esc, 또는 창 닫기
 echo ============================================================
-py -3.12 experiments\show_still_preview.py data\fov\HAND_001528\raw\0260
+py -3.12 experiments\show_still_preview.py data\fov\HAND_001528\raw\0260 --bg 0
 if errorlevel 1 (
   echo.
   echo 띄우지 못했습니다. 위의 오류 문구를 알려 주세요.
